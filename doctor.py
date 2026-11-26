@@ -49,7 +49,7 @@ def main():
     print(f"Python: {platform.python_version()} | {platform.system()} {platform.machine()}")
     required = [
         ("Python 3.10+", sys.version_info >= (3, 10)),
-        ("Apple Silicon macOS", sys.platform == "darwin" and platform.machine() == "arm64"),
+        ("macOS on Apple Silicon or Intel", sys.platform == "darwin" and platform.machine() in ("arm64", "x86_64")),
         ("ffmpeg", bool(shutil.which("ffmpeg"))),
         ("ffprobe", bool(shutil.which("ffprobe"))),
         ("Whisper server", os.access(T.WHISPER, os.X_OK)),

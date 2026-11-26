@@ -26,6 +26,7 @@ import array
 import json
 import math
 import os
+import platform
 import re
 import shutil
 import signal
@@ -72,9 +73,10 @@ APPDB = os.path.expanduser(
 BRIDGE = os.getenv("MT_NOTES_URL", "http://127.0.0.1:8787/v1/chat/completions")
 USE_APPDB = False
 
-WHISPER = f"{BIN}/whisper-server-darwin-arm64"
+NATIVE_ARCH = "x64" if platform.machine().lower() in ("x86_64", "amd64") else "arm64"
+WHISPER = f"{BIN}/whisper-server-darwin-{NATIVE_ARCH}"
 VAD_MODEL = f"{BIN}/whisper-vad/ggml-silero-v5.1.2.bin"
-DIARIZE = f"{BIN}/sherpa-onnx-diarize-darwin-arm64"
+DIARIZE = f"{BIN}/sherpa-onnx-diarize-darwin-{NATIVE_ARCH}"
 SEG_MODEL = f"{BIN}/diarization-models/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"
 EMB_MODEL = f"{BIN}/diarization-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx"
 

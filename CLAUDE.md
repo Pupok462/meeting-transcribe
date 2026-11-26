@@ -1,3 +1,6 @@
-# Meeting Transcribe — agent installation
+# Meeting Transcribe
 
-Read AGENTS.md for safety and setup instructions. On an explicit installation request, use the documented check/install/status flow, including the appropriate `--agent claude` option. The login assistant is a reminder, not an unattended recorder. Never capture audio before the user confirms everyone's informed consent for that meeting.
+Read AGENTS.md. On explicit installation requests, use the common installer
+with `--agent claude` and verify status on the user's actual operating system.
+The native and portable login helpers are consent reminders, never unattended
+recorders. Do not capture audio before the user confirms informed consent.

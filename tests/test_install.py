@@ -94,9 +94,11 @@ class InstallTests(unittest.TestCase):
     def test_download_asset_validation(self):
         legit = {"name": "OpenWhispr-arm64.dmg",
                  "browser_download_url": install.ASSET_PREFIX + "v1/example.dmg"}
-        self.assertEqual(install.choose_dmg([legit]), legit)
+        self.assertEqual(install.choose_dmg([legit], arch="arm64"), legit)
+        intel = dict(legit, name="OpenWhispr-x64.dmg")
+        self.assertEqual(install.choose_dmg([legit, intel], arch="x64"), intel)
         with self.assertRaises(install.InstallError):
-            install.choose_dmg([dict(legit, browser_download_url="https://example.com/not-official")])
+            install.choose_dmg([dict(legit, browser_download_url="https://example.com/not-official")], arch="arm64")
 
     def test_unrelated_install_dir_not_overwritten(self):
         self.layout.root.mkdir(parents=True)

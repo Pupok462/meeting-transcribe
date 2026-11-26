@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "meeting-transcribe-local"
-version = "0.2.0"
-description = "Local-first macOS meeting transcription, dual-track audio, and agent-ready Markdown"
+version = "0.3.0"
+description = "Local-first desktop meeting transcription, dual-track audio, and agent-ready Markdown"
 readme = "README.md"
 requires-python = ">=3.10"
 license = {file = "LICENSE"}
@@ -16,6 +16,8 @@ meeting-transcribe = "transcribe:main"
 meeting-record = "record:main"
 meeting-compress = "compress:main"
 meeting-doctor = "doctor:main"
+meeting-portable-transcribe = "portable:main"
+meeting-desktop = "desktop_app:main"
 
 [tool.setuptools]
-py-modules = ["transcribe", "record", "pipeline", "compress", "doctor", "assistant"]
+py-modules = ["transcribe", "record", "pipeline", "compress", "doctor", "assistant", "portable", "portable_install", "desktop_audio", "desktop_detector", "desktop_app", "desktop_lock", "install"]

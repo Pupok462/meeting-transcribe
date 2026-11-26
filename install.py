@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Agent-friendly, user-scoped installer for Meeting Transcribe on Apple Silicon.
+"""Agent-friendly installer for Meeting Transcribe. Selects native or portable backend.
 
 No microphone or system audio is captured by installation. No sudo is used.
 Dependency downloads and the login reminder are explicit flags.
@@ -30,8 +30,10 @@ MODEL_SHA = "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69"
 RELEASE_API = "https://api.github.com/repos/OpenWhispr/openwhispr/releases/latest"
 ASSET_PREFIX = "https://github.com/OpenWhispr/openwhispr/releases/download/"
 BUNDLED = ("assistant.py", "record.py", "transcribe.py", "pipeline.py", "compress.py",
-           "doctor.py", "install.py", "README.md", "LICENSE", "AGENTS.md", "CLAUDE.md")
-REQUIRED_BINS = ("whisper-server-darwin-arm64", "macos-audio-tap")
+           "doctor.py", "install.py", "README.md", "LICENSE", "AGENTS.md", "CLAUDE.md",
+           "portable.py", "portable_install.py", "desktop_audio.py", "desktop_app.py", "desktop_detector.py", "desktop_lock.py")
+NATIVE_ARCH = "x64" if platform.machine().lower() in ("x86_64", "amd64") else "arm64"
+REQUIRED_BINS = (f"whisper-server-darwin-{NATIVE_ARCH}", "macos-audio-tap")
 VAD = Path("whisper-vad/ggml-silero-v5.1.2.bin")
 SKILL_MARKER = "<!-- Installed by Meeting Transcribe; may be updated by its installer. -->"
 
@@ -74,7 +76,7 @@ def execute(args, **kwargs):
 
 
 def mac_supported():
-    if platform.system() != "Darwin" or platform.machine() != "arm64":
+    if platform.system() != "Darwin" or platform.machine().lower() not in ("arm64", "x86_64"):
         return False
     try:
         parts = tuple(map(int, platform.mac_ver()[0].split(".")[:2]))
@@ -84,7 +86,7 @@ def mac_supported():
 
 
 def find_brew():
-    for p in (shutil.which("brew"), "/opt/homebrew/bin/brew"):
+    for p in (shutil.which("brew"), "/opt/homebrew/bin/brew", "/usr/local/bin/brew"):
         if p and os.access(p, os.X_OK):
             return Path(p)
     return None
@@ -131,12 +133,13 @@ def digest(path):
     return h.hexdigest()
 
 
-def choose_dmg(assets):
+def choose_dmg(assets, arch=NATIVE_ARCH):
+    markers = ("arm64", "aarch64", "apple-silicon") if arch == "arm64" else ("x64", "x86_64", "intel")
     choices = [a for a in assets if str(a.get("name", "")).lower().endswith(".dmg")
-               and any(k in a["name"].lower() for k in ("arm64", "aarch64", "apple-silicon"))
+               and any(k in a["name"].lower() for k in markers)
                and str(a.get("browser_download_url", "")).startswith(ASSET_PREFIX)]
     if len(choices) != 1:
-        raise InstallError("Could not identify an official Apple Silicon OpenWhispr DMG. "
+        raise InstallError("Could not identify an official compatible OpenWhispr DMG. "
                            "Use the official download page: https://openwhispr.com/download")
     return choices[0]
 
@@ -349,7 +352,7 @@ def install(layout, args):
         print("Dry-run: no files, packages, or login items changed.")
         return 0
     if not report["supported_mac"] or not report["python"]:
-        raise InstallError("Requires Apple Silicon, macOS 14.4+, Python 3.10+.")
+        raise InstallError("Requires macOS 14.4+, Apple Silicon or Intel, Python 3.10+.")
     if layout.root.exists() and not layout.marker.is_file() and not layout.config.exists() and any(layout.root.iterdir()):
         raise InstallError(f"Installation directory exists without an installer manifest: {layout.root}")
     ffmpeg = find_ffmpeg()
@@ -378,13 +381,13 @@ def install(layout, args):
     # Keep the stable Homebrew/OS executable path instead of resolving it to
     # a versioned Cellar directory that can disappear on the next brew cleanup.
     base_python = Path(getattr(sys, "_base_executable", sys.executable)).absolute()
-    preferred_python = Path("/opt/homebrew/bin/python3")
+    preferred_python = Path("/usr/local/bin/python3" if NATIVE_ARCH == "x64" else "/opt/homebrew/bin/python3")
     python = preferred_python if os.access(preferred_python, os.X_OK) else base_python
     execute([python, "-c", "import sys; assert sys.version_info >= (3, 10)"],
             stdout=subprocess.DEVNULL)
     env = env_for(layout, binary, models, ffmpeg)
     install_files(layout, python, env, args.language, args.model)
-    config = {"version": "0.2.0", "assistant": args.assistant or layout.agent.exists(),
+    config = {"version": "0.3.0", "assistant": args.assistant or layout.agent.exists(),
               "python": str(python), "environment": env,
               "language": args.language, "model": args.model,
               "agents": args.agent}
@@ -405,6 +408,11 @@ def install(layout, args):
 
 
 def main():
+    # Same agent command on every OS. Keep the existing optimized macOS
+    # implementation; use portable Python components elsewhere.
+    if not mac_supported() or "--portable" in sys.argv[1:]:
+        import portable_install
+        return portable_install.main([a for a in sys.argv[1:] if a != "--portable"])
     os.umask(0o077)
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
