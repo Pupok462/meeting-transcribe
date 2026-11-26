@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "meeting-transcribe-local"
+version = "0.1.0"
+description = "Local-first macOS meeting transcription, dual-track audio, and agent-ready Markdown"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dependencies = []
+
+[project.scripts]
+meeting-transcribe = "transcribe:main"
+meeting-record = "record:main"
+meeting-compress = "compress:main"
+meeting-doctor = "doctor:main"
+
+[tool.setuptools]
+py-modules = ["transcribe", "record", "pipeline", "compress", "doctor"]
