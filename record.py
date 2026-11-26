@@ -24,12 +24,14 @@ import json
 import os
 import re
 import signal
+import selectors
 import struct
 import subprocess
 import sys
 import threading
 import time
 import wave
+from pathlib import Path
 
 TAP = os.path.join(os.path.expanduser(os.getenv("MT_BIN_DIR", "/Applications/OpenWhispr.app/Contents/Resources/bin")), "macos-audio-tap")
 DEFAULT_ROOT = os.path.expanduser(os.getenv("MT_RECORDINGS_DIR", "~/Recordings/meetings"))
@@ -78,7 +80,7 @@ def find_mic(preferred=None):
     """
     out = subprocess.run(
         [ffmpeg_bin(), "-f", "avfoundation", "-list_devices", "true", "-i", ""],
-        capture_output=True, text=True,
+        capture_output=True, text=True, timeout=15,
     )
     block = out.stderr.split("AVFoundation audio devices:")
     if len(block) < 2:
@@ -134,18 +136,37 @@ class SystemTap:
 
     def _spawn(self):
         proc = subprocess.Popen([TAP], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        header = proc.stderr.readline().decode(errors="replace").strip()
         try:
+            with selectors.DefaultSelector() as readiness:
+                readiness.register(proc.stderr, selectors.EVENT_READ)
+                if not readiness.select(timeout=8):
+                    raise TimeoutError("System audio initialization timed out; check macOS permissions.")
+            header = proc.stderr.readline().decode(errors="replace").strip()
             meta = json.loads(header)
-            return proc, int(meta.get("sampleRate", 24000)), int(meta.get("channels", 1))
-        except Exception:
-            return proc, 24000, 1
+            if not isinstance(meta, dict):
+                raise ValueError("Missing system audio metadata.")
+            rate, channels = int(meta.get("sampleRate", 24000)), int(meta.get("channels", 1))
+            if rate <= 0 or not 1 <= channels <= 8:
+                raise ValueError("Unsupported system audio format.")
+            return proc, rate, channels
+        except (OSError, ValueError, TypeError, TimeoutError):
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+            raise
 
     def start(self):
         if not os.path.exists(TAP):
             self.error = "нет macos-audio-tap (нужен установленный OpenWhispr)"
             return False
-        self.proc, self.rate, self.channels = self._spawn()
+        try:
+            self.proc, self.rate, self.channels = self._spawn()
+        except (OSError, ValueError, TypeError, TimeoutError) as exc:
+            self.error = str(exc)
+            return False
         self.thread = threading.Thread(target=self._pump, daemon=True)
         self.thread.start()
         return True
@@ -302,7 +323,7 @@ class MicRecorder:
         return ""
 
 
-def measure_offsets(paths, timeout=30):
+def measure_offsets(paths, timeout=30, should_continue=lambda: True):
     """На сколько дорожки разъехались на старте, в секундах от самой ранней.
 
     ffmpeg открывает устройство через avfoundation с задержкой в несколько
@@ -317,7 +338,7 @@ def measure_offsets(paths, timeout=30):
     deadline = time.time() + timeout
     firsts = {}
     pending = {k: v for k, v in paths.items() if v}
-    while time.time() < deadline and len(firsts) < len(pending):
+    while time.time() < deadline and len(firsts) < len(pending) and should_continue():
         for key, path in pending.items():
             if key in firsts:
                 continue
@@ -350,6 +371,24 @@ def level(path):
         return 0, 0.0
 
 
+def meeting_lease_valid(path, now=None):
+    """A missing, malformed, stale, or implausibly long lease means stop."""
+    if path is None:
+        return True
+    now = time.time() if now is None else now
+    try:
+        root = Path(os.getenv("MT_RUN_DIR", str(Path.home() / "Library/Application Support/Meeting Transcribe/run"))).resolve()
+        path = Path(path)
+        if path.parent.resolve() != root or not re.fullmatch(r"[0-9a-f]{32}\.json", path.name) or path.is_symlink():
+            return False
+        if path.with_suffix(".done").exists():
+            return False
+        expiry = float(json.loads(Path(path).read_text())["expires"])
+        return now < expiry <= now + 20
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser(
         description="Запись созвона: мой микрофон и собеседник — раздельными треками."
@@ -361,12 +400,15 @@ def main():
                     help="не расшифровывать сразу после остановки")
     ap.add_argument("--language", "-l", default="ru")
     ap.add_argument("--model", "-m", default="ggml-large-v3.bin")
+    ap.add_argument("--meeting-lease", help=argparse.SUPPRESS)
     ap.add_argument("--consent", action="store_true", help="Confirm all participants have been informed and agreed to recording")
     args = ap.parse_args()
     if not args.consent:
         ap.error("Recording requires all participants' consent; pass --consent after obtaining it.")
     if not sys.stdin.isatty():
         ap.error("Run recording in an interactive terminal; Ctrl-C stops it.")
+    if not meeting_lease_valid(args.meeting_lease):
+        ap.error("The detected meeting ended or the reminder expired.")
     print("Recording will capture microphone and system audio. Close unrelated audio apps.")
     os.umask(0o077)
 
@@ -384,37 +426,54 @@ def main():
         return 1
 
     tap = SystemTap(them)
-    tap_ok = tap.start()
     mic = MicRecorder(me, idx)
-    mic.start()
-
-    offsets = measure_offsets({"me": me if idx is not None else None,
-                               "them": them if tap_ok else None})
-    if any(offsets.values()):
-        print(f"рассинхрон дорожек на старте: {offsets} — учтётся при склейке")
-
-    print(f"папка:      {session}")
-    print(f"микрофон:   [{idx}] {mic_name}")
-    print(f"собеседник: {'системный звук' if tap_ok else 'НЕ ПИШЕТСЯ — ' + (tap.error or '')}")
-    print("\nидёт запись. Ctrl-C — остановить.\n")
-
-    started = datetime.datetime.now()
     stop = threading.Event()
+    started = datetime.datetime.now()
+    tap_ok = False
+    offsets = {}
 
     def on_sig(*_):
         stop.set()
 
+    def should_continue():
+        return not stop.is_set() and meeting_lease_valid(args.meeting_lease)
+
     signal.signal(signal.SIGINT, on_sig)
     signal.signal(signal.SIGTERM, on_sig)
     try:
-        while not stop.is_set():
+        if not should_continue():
+            return 1
+        tap_ok = tap.start()
+        if not should_continue():
+            return 1
+        mic.start()
+        offsets = measure_offsets({"me": me, "them": them if tap_ok else None},
+                                  should_continue=should_continue)
+        print(f"\nRecording: {session}")
+        print(f"Microphone: [{idx}] {mic_name}")
+        print(f"System audio: {'active' if tap_ok else 'NOT CAPTURED — ' + (tap.error or '')}")
+        if offsets:
+            print(f"Track offsets: {offsets}")
+        print("Ctrl-C stops recording. Keep this console open.\n")
+        while should_continue():
+            if mic.proc and mic.proc.poll() is not None:
+                print("\nMicrophone process ended; stopping.")
+                break
             stop.wait(1)
-            elapsed = (datetime.datetime.now() - started).seconds
+            elapsed = int((datetime.datetime.now() - started).total_seconds())
             print(f"\r  {elapsed // 60:02d}:{elapsed % 60:02d}", end="", flush=True)
+        if args.meeting_lease and not meeting_lease_valid(args.meeting_lease):
+            print("\nDetected microphone session ended; stopping.")
     finally:
-        print("\nостанавливаю…")
-        mic.stop()
-        tap.stop()
+        print("\nStopping audio capture...")
+        try:
+            mic.stop()
+        finally:
+            tap.stop()
+            if args.meeting_lease:
+                done = Path(args.meeting_lease).with_suffix(".done")
+                if not done.is_symlink():
+                    done.touch(exist_ok=True)
 
     me_peak, me_dur = level(me)
     them_peak, them_dur = level(them)
@@ -442,13 +501,16 @@ def main():
         "started": started.isoformat(timespec="seconds"),
         "duration_sec": round(max(me_dur, them_dur)),
         "mic_device": mic_name,
-        "tracks": {"me": "me.wav", "them": "them.wav" if tap_ok else None},
+        "tracks": {"me": "me.wav" if me_dur > 0 else None, "them": "them.wav" if them_dur > 0 else None},
         "peaks": {"me": me_peak, "them": them_peak},
         "offsets": offsets,
         "warnings": warnings,
     }, open(os.path.join(session, "session.json"), "w"), ensure_ascii=False, indent=2)
 
     print(f"\nготово: {session}")
+    if max(me_dur, them_dur) <= 0:
+        print("No usable audio was captured; check input and system-audio permissions.", file=sys.stderr)
+        return 1
     if args.no_transcribe:
         print(f"расшифровать: meeting --session {session}")
         return 0

@@ -786,7 +786,19 @@ def main():
                    LOCAL_LABEL, float(offsets.get("me", 0) or 0)),
                   (_track("them"),
                    "Собеседник", float(offsets.get("them", 0) or 0))]
-        tracks = [t for t in tracks if os.path.exists(t[0])]
+        usable = []
+        lengths = {}
+        for track in tracks:
+            path = track[0]
+            if not os.path.isfile(path):
+                continue
+            try:
+                lengths[path] = duration(path)
+            except (SystemExit, OSError, subprocess.CalledProcessError, ValueError):
+                print(f"  Skipping empty or unreadable track: {path}", file=sys.stderr)
+                continue
+            usable.append(track)
+        tracks = usable
         if not tracks:
             die(f"в {session} нет ни me.wav, ни them.wav")
         if any(t[2] for t in tracks):
@@ -801,11 +813,11 @@ def main():
         # 33 секунды на пятой минуте, шесть с половиной минут к концу часа —
         # и склейка врёт, кто и когда говорил, а поиск эха перестаёт находить
         # дубли (окно в 5 секунд против расхождения в минуты).
-        spans = [(o + duration(p)) for p, _w, o in tracks]
+        spans = [(o + lengths[p]) for p, _w, o in tracks]
         wall = max(spans)
         scaled = []
         for (path, who, off), span in zip(tracks, spans):
-            d = duration(path)
+            d = lengths[path]
             k = (wall - off) / d if d > 0 else 1.0
             # >1.5 — это не дрейф, а оборвавшаяся дорожка: тянуть её нельзя,
             # иначе речь размажется по времени, которого в ней нет.
@@ -846,7 +858,7 @@ def main():
         remote_n = session_diarize_clusters(args.speakers, attendees)
         remote_segs = []
         them_path = _track("them")
-        if not args.reprocess and session_should_diarize_remote(args.speakers, args.no_diarize) and os.path.exists(them_path):
+        if not args.reprocess and session_should_diarize_remote(args.speakers, args.no_diarize) and them_path in lengths:
             share = live_share(them_path)
             if share is not None and share < 0.15:
                 print(f"  голоса не развожу: в них звук лишь в {100*share:.0f}% "
