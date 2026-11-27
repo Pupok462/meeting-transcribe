@@ -40,6 +40,7 @@ import urllib.error
 import urllib.request
 
 from collab_sidecar import from_rows as collab_track, write_session as collab_sidecar
+import api_providers as providers
 
 from pipeline import (  # noqa: E402
     HALLUCINATIONS,
@@ -516,22 +517,15 @@ def collapse_loops(lines, limit=2, max_period=4):
 
 
 def ask_bridge(model, system, user, timeout=1800):
-    payload = json.dumps({
-        "model": model,
-        "messages": [
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ],
-    }).encode()
-    headers = {"Content-Type": "application/json"}
-    if os.getenv("MT_NOTES_API_KEY"):
-        headers["Authorization"] = "Bearer " + os.environ["MT_NOTES_API_KEY"]
-    req = urllib.request.Request(BRIDGE, data=payload, headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r)["choices"][0]["message"]["content"]
+    # Legacy explicit notes mode uses the same safe transport as new profiles.
+    has_key=bool(os.getenv("MT_NOTES_API_KEY"))
+    p=providers.Profile("legacy-notes","openai-chat",BRIDGE,model,
+                        auth="bearer" if has_key else "none",
+                        key_env="MT_NOTES_API_KEY" if has_key else None,timeout=timeout)
+    return providers.chat(p,system,user,authorized=True)
 
 
-def title_from_context(plain, current, model):
+def title_from_context(plain, current, model, ask=None):
     """Если календарь и окно не дали темы — короткое имя из расшифровки."""
     if not looks_generic_title(current):
         return current
@@ -544,7 +538,7 @@ def title_from_context(plain, current, model):
         "«Расшифровка». Только название одной строкой."
     )
     try:
-        got = (ask_bridge(model, system, sample, timeout=120) or "").strip()
+        got = ((ask or ask_bridge)(model, system, sample, timeout=120) or "").strip()
     except Exception:
         return current or "созвон"
     got = got.splitlines()[0].strip().strip("«»\"'")
@@ -670,6 +664,14 @@ def note_prompt(name):
 
 
 def main():
+    try:
+        return _main()
+    except providers.ProviderError as exc:
+        print(f"Provider operation failed: {exc}. Original audio preserved.",file=sys.stderr)
+        return 1
+
+
+def _main():
     global USE_APPDB
     os.umask(0o077)
     ap = argparse.ArgumentParser(
@@ -705,7 +707,24 @@ def main():
     ap.add_argument("--llm-repair", action="store_true", help="Opt in to LLM-based text correction (requires --notes)")
     ap.add_argument("--use-openwhispr-dictionary", action="store_true", help="Read vocabulary and note prompt from the OpenWhispr database")
     ap.add_argument("--publish-openwhispr", action="store_true", help="Write result to OpenWhispr database (may sync via that app)")
+    providers.add_arguments(ap)
     args = ap.parse_args()
+    stt, notes_provider = providers.selected(args)
+    if stt and args.reprocess:
+        ap.error("--reprocess does not decode audio; omit --stt-provider")
+    if notes_provider and args.no_notes:
+        ap.error("--notes-provider conflicts with --no-notes")
+    if notes_provider:
+        args.notes = True
+        args.notes_model = notes_provider.model
+    notes_key = providers.resolve_key(notes_provider) if notes_provider else None
+    def ask_notes(model, system, user, timeout=1800):
+        if notes_provider:
+            return providers.chat(notes_provider,system,user,authorized=True,key=notes_key)
+        return ask_bridge(model,system,user,timeout)
+    engine_name = f"API {stt.name} ({stt.model})" if stt else args.model
+    def engine():
+        return providers.APISTT(stt,authorized=True) if stt else WhisperServer(args.model,args.language)
     USE_APPDB = args.use_openwhispr_dictionary
     args.no_notes = args.no_notes or not args.notes
     if not args.no_notes and not args.notes_model:
@@ -895,8 +914,8 @@ def main():
             attribution = "точно, по источнику звука (отдельные треки)"
             source_label = session
         else:
-            print(f"расшифровываю ({args.model}, язык={args.language})…")
-            srv = WhisperServer(args.model, args.language)
+            print(f"расшифровываю ({engine_name}, язык={args.language})…")
+            srv = engine()
             lines = []
             source_tracks = []
             try:
@@ -928,7 +947,7 @@ def main():
                         print(f"  {who}: {time.time()-t0:.0f}с")
             finally:
                 srv.close()
-            collab_sidecar(session, source_tracks, args.model, args.language, meta)
+            collab_sidecar(session, source_tracks, engine_name, args.language, meta)
         lines.sort(key=lambda r: (r[0] is None, r[0] or 0))
         attribution = "точно, по источнику звука (отдельные треки)"
         source_label = session
@@ -945,7 +964,8 @@ def main():
         if remote_n <= 1:
             lines = apply_remote_labels(lines, who_remote)
         n_before = len(lines)
-        lines = merge_turns(lines)
+        if not stt or all(r[0] is not None for r in lines):
+            lines = merge_turns(lines)
         print(f"  склейка ходов: {n_before} шардов → {len(lines)} реплик")
         if not args.no_repair:
             repaired = repair_transcript(lines, dic)
@@ -957,8 +977,8 @@ def main():
                 print("  ремонт ASR: словарь")
             if args.llm_repair:
                 def _ask(system, user):
-                    return ask_bridge(args.notes_model, system, user, timeout=180)
-                llm_out = llm_repair_transcript(lines, dic, _ask)
+                    return ask_notes(args.notes_model, system, user, timeout=180)
+                llm_out = llm_repair_transcript(lines, "" if notes_provider else dic, _ask)
                 if llm_out is not lines:
                     print("  ремонт ASR: LLM")
                     lines = llm_out
@@ -991,8 +1011,8 @@ def main():
                 print(f"  {len(speakers)} отрезков, "
                       f"{len({s[2] for s in speakers})} голосов, {time.time()-t0:.0f}с")
 
-            print(f"расшифровываю ({args.model}, язык={args.language})…")
-            srv = WhisperServer(args.model, args.language)
+            print(f"расшифровываю ({engine_name}, язык={args.language})…")
+            srv = engine()
             try:
                 srv.wait_ready()
                 t0 = time.time()
@@ -1027,7 +1047,9 @@ def main():
         f.write(f"# Расшифровка: {stem}\n\n")
         f.write(f"- Источник: `{source_label}`\n")
         f.write(f"- Длительность: {secs/60:.1f} мин\n")
-        f.write(f"- Модель: {args.model}, язык {args.language}, VAD {VAD_THRESHOLD}\n")
+        f.write(f"- Модель: {engine_name}, язык {args.language}\n")
+        if stt and any(r[0] is None for r in lines):
+            f.write("- Warning: API did not provide complete timestamps. Untimed text is preserved; collaboration cannot align it.\n")
         f.write(f"- Говорящие: {attribution}\n")
         f.write("- ASR output; review against audio before relying on it.\n")
         if health_rows:
@@ -1044,7 +1066,7 @@ def main():
     )
     named = ow_title or stem
     if not args.no_notes:
-        named = title_from_context(plain, ow_title or stem, args.notes_model)
+        named = title_from_context(plain, ow_title or stem, args.notes_model, ask=ask_notes)
     if named != (ow_title or stem):
         print(f"название из контекста: {named}")
         ow_title = named
@@ -1063,7 +1085,7 @@ def main():
         # уцелеть в транскрипте, но модель всё равно перепишет его на слух
         # (технический термин с неверным написанием), если не показать ей правильное написание.
         system = note_prompt(args.action)
-        if dic:
+        if dic and not notes_provider:
             # Простое «вот список правильных написаний» поднимает узнавание терминов
             # с 8 до 10 из 14; примеры того, КАК именно распознаватель их коверкает,
             # добирают до 12. Модели нужно показать форму ошибки, а не только цель.
@@ -1075,7 +1097,7 @@ def main():
                 + dic
             )
         try:
-            protocol = ask_bridge(args.notes_model, system, plain)
+            protocol = ask_notes(args.notes_model, system, plain)
         except Exception as e:
             print(f"  протокол не собрался: {e}", file=sys.stderr)
             print("  (проверь, что мост жив: MT_NOTES_URL)",

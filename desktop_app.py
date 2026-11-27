@@ -9,6 +9,8 @@ import re
 import sys
 import threading
 import time
+
+import api_providers as providers
 from pathlib import Path
 
 from desktop_audio import CaptureSession, list_devices, select_devices
@@ -40,8 +42,8 @@ def main(argv=None):
         lock.close()
         raise
     root.title("Meeting Transcribe — Ready")
-    root.geometry("550x415")
-    root.minsize(480, 385)
+    root.geometry("570x510")
+    root.minsize(500, 470)
     frame = ttk.Frame(root, padding=16)
     frame.pack(fill="both", expand=True)
     ttk.Label(frame, text="Meeting Transcribe", font=("TkDefaultFont", 18, "bold")).pack(anchor="w")
@@ -60,6 +62,22 @@ def main(argv=None):
     ttk.Label(frame, text="Optional verified meeting room ID (blank = local only)").pack(anchor="w")
     room_id = tk.StringVar(value="")
     ttk.Entry(frame, textvariable=room_id).pack(fill="x", pady=(0, 6))
+    ttk.Label(frame,text="Transcription provider (local is default)").pack(anchor="w")
+    stt_selector=ttk.Combobox(frame,state="readonly",values=["Local Whisper"])
+    stt_selector.set("Local Whisper");stt_selector.pack(fill="x")
+    ttk.Label(frame,text="Optional notes provider (off is default)").pack(anchor="w")
+    notes_selector=ttk.Combobox(frame,state="readonly",values=["No external notes"])
+    notes_selector.set("No external notes");notes_selector.pack(fill="x")
+    profile_map={}
+    def refresh_profiles():
+        try:
+            profile_map.clear();profile_map.update(providers.load_profiles())
+            stt_selector.configure(values=["Local Whisper"]+[p.name for p in profile_map.values() if p.capability=="stt"])
+            notes_selector.configure(values=["No external notes"]+[p.name for p in profile_map.values() if p.capability=="notes"])
+            stt_selector.set("Local Whisper");notes_selector.set("No external notes")
+        except providers.ProviderError as e:
+            detail.set(str(e))
+    ttk.Button(frame,text="Refresh API profiles",command=refresh_profiles).pack(anchor="w",pady=(2,4))
     row = ttk.Frame(frame)
     row.pack(fill="x", pady=(6, 0))
     ttk.Label(frame, textvariable=sensor, wraplength=480).pack(anchor="w", pady=(6, 0))
@@ -94,14 +112,28 @@ def main(argv=None):
 
     def transcribe_path(path, is_session):
         nonlocal busy
+        # Approval is per exact selected file/session and provider, not a
+        # persistent background-upload toggle. Decline returns to local ASR.
+        stt=profile_map.get(stt_selector.get())
+        notes=profile_map.get(notes_selector.get())
+        if stt and not messagebox.askyesno("Authorize audio transmission",
+                f"Send audio from {path} to {stt.endpoint} using {stt.model}? This may incur API charges. Only approve with all participants’ authorization.",
+                default="no",parent=root):
+            stt=None
+        if notes and not messagebox.askyesno("Authorize transcript transmission",
+                f"Send the transcript of {path} to {notes.endpoint} using {notes.model}? The provider may retain data.",
+                default="no",parent=root):
+            notes=None
+        stt_selector.set("Local Whisper");notes_selector.set("No external notes")
         busy = True
-        status.set("Transcribing locally — please wait…")
+        status.set("Transcribing with authorized API — please wait…" if stt else "Transcribing locally — please wait…")
         root.title("Meeting Transcribe — Transcribing")
         start_btn.configure(state="disabled")
         stop_btn.configure(state="disabled")
         def work():
             try:
-                output = transcribe(path, args.model_path, args.language, session=is_session)
+                output = transcribe(path, args.model_path, args.language, session=is_session,
+                    stt_provider=stt,notes_provider=notes,allow_audio_upload=bool(stt),allow_transcript_upload=bool(notes))
                 result_queue.put((True, str(output)))
             except Exception as exc:
                 result_queue.put((False, str(exc)))
@@ -248,6 +280,7 @@ def main(argv=None):
     if args.reminders and platform.system() == "Darwin":
         sensor.set("Intel/portable macOS: open the recorder manually for each call.")
     refresh()
+    refresh_profiles()
     root.protocol("WM_DELETE_WINDOW", on_close)
     root.after(1000, ticker)
     try:

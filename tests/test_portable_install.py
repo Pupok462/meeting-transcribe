@@ -60,6 +60,7 @@ class InstallerTests(unittest.TestCase):
             pi.install_files(layout,"small","auto",True,["codex","claude"])
             self.assertTrue(layout.command("transcribe").exists())
             self.assertTrue(layout.command("collab").exists())
+            self.assertTrue(layout.command("providers").exists())
             self.assertTrue((layout.root/"collab_room.py").exists())
             self.assertIn("portable.py",layout.command("transcribe").read_text())
             self.assertIn("desktop_app.py",layout.command("record").read_text())

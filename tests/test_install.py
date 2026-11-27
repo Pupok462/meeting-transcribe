@@ -70,7 +70,7 @@ class InstallTests(unittest.TestCase):
             self.assertTrue(path.exists())
             self.assertIn("Meeting Transcribe/bin/meeting-transcribe", path.read_text())
             self.assertNotIn("MEETING_TRANSCRIBE_COMMAND", path.read_text())
-        for name in ("transcribe", "record", "setup", "doctor", "compress", "collab"):
+        for name in ("transcribe", "record", "setup", "doctor", "compress", "collab", "providers"):
             path = self.layout.root / "bin" / f"meeting-{name}"
             self.assertTrue(path.is_file())
             self.assertTrue(os.access(path, os.X_OK))

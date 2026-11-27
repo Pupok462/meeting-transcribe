@@ -49,3 +49,5 @@ room.invite.json
 room.roster.json
 roster.signed.json
 room.json
+
+providers.json

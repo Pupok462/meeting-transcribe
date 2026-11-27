@@ -22,14 +22,14 @@ from desktop_lock import running
 from portable import MODELS, model_ready
 
 SOURCE = Path(__file__).resolve().parent
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 MARKER = "Meeting Transcribe portable installation"
 SKILL_MARKER = "<!-- Installed by Meeting Transcribe; may be updated by its installer. -->"
 FILES = ("portable.py", "portable_install.py", "desktop_audio.py", "desktop_app.py",
          "desktop_detector.py", "desktop_lock.py", "pipeline.py", "install.py",
          "assistant.py", "record.py", "transcribe.py", "doctor.py", "compress.py",
          "README.md", "AGENTS.md", "CLAUDE.md", "LICENSE", "COLLABORATION.md", "SECURITY.md", "CHANGELOG.md",
-         "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_secure.py", "collab_room.py", "collab_audio.py", "collab_align.py", "collab_merge.py")
+         "api_providers.py", "PROVIDERS.md", "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_secure.py", "collab_room.py", "collab_audio.py", "collab_align.py", "collab_merge.py")
 
 
 @dataclass(frozen=True)
@@ -267,6 +267,7 @@ def install_skill(layout, agent):
     body = src.read_text(encoding="utf-8").replace("MEETING_TRANSCRIBE_COMMAND", command_ref(layout.command("transcribe"), layout.system))
     body = body.replace("MEETING_SETUP_COMMAND", command_ref(layout.command("setup"), layout.system))
     body = body.replace("MEETING_COLLAB_COMMAND", command_ref(layout.command("collab"), layout.system))
+    body = body.replace("MEETING_PROVIDERS_COMMAND", command_ref(layout.command("providers"), layout.system))
     body = body.replace("~/Library/Application Support/Meeting Transcribe", str(layout.root))
     body = body.replace("~/Recordings/meetings", str(layout.recordings))
     atomic_write(path, (body + "\n" + SKILL_MARKER + "\n").encode("utf-8"))
@@ -285,6 +286,7 @@ def install_files(layout, model, language, reminder, agents):
         "record": gui_args(layout, model, language, reminder),
         "setup": [layout.python, layout.root / "portable_install.py"],
         "collab": [layout.python, layout.root / "collab.py"],
+        "providers": [layout.python, layout.root / "api_providers.py"],
     }
     for name, args in wrappers.items():
         shell_wrapper(layout.command(name), args, layout.system)
@@ -340,7 +342,7 @@ def install(layout, args):
     install_files(layout, args.model, args.language, args.assistant, args.agent)
     config = {"version": VERSION, "platform": layout.system, "model": args.model, "collaboration": collab_ready,
               "language": args.language, "assistant": args.assistant or layout.startup.exists(), "agents": args.agent,
-              "commands": {name: str(layout.command(name)) for name in ("transcribe", "record", "setup", "collab")},
+              "commands": {name: str(layout.command(name)) for name in ("transcribe", "record", "setup", "collab", "providers")},
               "recordings": str(layout.recordings)}
     atomic_write(layout.manifest, json.dumps(config, indent=2).encode())
     if args.assistant:

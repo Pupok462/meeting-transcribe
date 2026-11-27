@@ -32,7 +32,7 @@ ASSET_PREFIX = "https://github.com/OpenWhispr/openwhispr/releases/download/"
 BUNDLED = ("assistant.py", "record.py", "transcribe.py", "pipeline.py", "compress.py",
            "doctor.py", "install.py", "README.md", "LICENSE", "AGENTS.md", "CLAUDE.md",
            "portable.py", "portable_install.py", "desktop_audio.py", "desktop_app.py", "desktop_detector.py", "desktop_lock.py",
-           "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_secure.py", "collab_room.py", "collab_audio.py", "collab_align.py", "collab_merge.py", "COLLABORATION.md", "SECURITY.md", "CHANGELOG.md")
+           "api_providers.py", "PROVIDERS.md", "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_secure.py", "collab_room.py", "collab_audio.py", "collab_align.py", "collab_merge.py", "COLLABORATION.md", "SECURITY.md", "CHANGELOG.md")
 NATIVE_ARCH = "x64" if platform.machine().lower() in ("x86_64", "amd64") else "arm64"
 REQUIRED_BINS = (f"whisper-server-darwin-{NATIVE_ARCH}", "macos-audio-tap")
 VAD = Path("whisper-vad/ggml-silero-v5.1.2.bin")
@@ -277,6 +277,7 @@ def install_skill(layout, agent):
         shlex.quote(str(layout.root / "bin/meeting-transcribe")))
     contents = contents.replace("MEETING_SETUP_COMMAND", shlex.quote(str(layout.root / "bin/meeting-setup")))
     contents = contents.replace("MEETING_COLLAB_COMMAND", shlex.quote(str(layout.root / "bin/meeting-collab")))
+    contents = contents.replace("MEETING_PROVIDERS_COMMAND", shlex.quote(str(layout.root / "bin/meeting-providers")))
     # Preserve the front matter at the beginning; the marker goes after it.
     contents += "\n" + SKILL_MARKER + "\n"
     if destination.exists() and SKILL_MARKER not in destination.read_text():
@@ -300,7 +301,7 @@ def install_files(layout, python, env, language, model, collab_python=None):
     if source_skill.exists():
         atomic_write(layout.root / "SKILL.md", source_skill.read_bytes())
     commands = {"transcribe": "transcribe.py", "record": "record.py",
-                "compress": "compress.py", "doctor": "doctor.py", "setup": "install.py", "collab": "collab.py"}
+                "compress": "compress.py", "doctor": "doctor.py", "setup": "install.py", "collab": "collab.py", "providers": "api_providers.py"}
     exports = "".join(f"export {key}={shlex.quote(value)}\n" for key, value in env.items())
     for command, script in commands.items():
         path = layout.root / "bin" / f"meeting-{command}"
@@ -410,7 +411,7 @@ def install(layout, args):
     env = env_for(layout, binary, models, ffmpeg)
     collab_python = ensure_collab_runtime(layout, python, getattr(args, "collab", False), args.install_deps)
     install_files(layout, python, env, args.language, args.model, collab_python=collab_python)
-    config = {"version": "0.5.0", "collaboration": bool(collab_python), "assistant": args.assistant or layout.agent.exists(),
+    config = {"version": "0.6.0", "collaboration": bool(collab_python), "assistant": args.assistant or layout.agent.exists(),
               "python": str(python), "environment": env,
               "language": args.language, "model": args.model,
               "agents": args.agent}

@@ -53,3 +53,7 @@ personal data in public issues. If private vulnerability reporting is enabled
 on GitHub, prefer that channel; otherwise contact the repository owner
 privately using an agreed channel. Report the version, affected behavior and
 a synthetic minimal example only.
+
+## Optional providers
+
+Profiles carry metadata and credential references only. API adapters refuse redirects, remote plaintext HTTP and implicit proxy configuration. Audio and transcript upload scopes are independent, explicit and per capture; the login reminder remains local. External endpoint operators can access submitted content. See PROVIDERS.md.

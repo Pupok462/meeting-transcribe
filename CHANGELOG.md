@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Optional named API profiles, protocol adapters for compatible STT/chat, Deepgram, Claude and Gemini.
+- Explicit per-run audio/text approval, environment/OS-vault/prompt key references, fail-closed transport.
+- Cross-platform transcription pipeline and portable GUI support, local default preserved.
+
 ## 0.5.0
 
 - Private invitation-scoped collaborative rooms with verified organizer and

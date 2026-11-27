@@ -22,7 +22,7 @@ configuration. You do not need to type terminal commands yourself. macOS or
 Windows may still require interactive audio permissions, and an agent without
 local shell access cannot install desktop software.
 
-### Platform support (v0.5.0)
+### Platform support (v0.6.0)
 
 | Platform | Local ASR | System audio | Meeting reminder | Login startup |
 | --- | --- | --- | --- | --- |
@@ -87,6 +87,14 @@ preserves the selected model, language, collaboration, managed agent skills
 and login preference. Update between calls; close the portable recorder
 normally after transcription before upgrading. Recording data and room
 identities are not removed. There is no unattended remote code updater.
+
+### Optional API providers
+
+Local Whisper remains the default. Configure independent STT and notes profiles
+for OpenAI-compatible endpoints (Polza, Groq, OpenRouter, local servers),
+Deepgram, Claude and Gemini. Key references, endpoints and models are separate.
+External audio and text processing require separate authorization for each
+recording. See [PROVIDERS.md](PROVIDERS.md).
 
 ### After one-time setup
 

@@ -44,6 +44,10 @@ the work on their behalf rather than returning a list of commands.
    the user's place. If the agent lacks OS/network access, request the normal
    approval or report the blocker rather than circumventing restrictions.
 
+## Optional provider profiles
+
+Use the installed meeting-providers command and PROVIDERS.md. Prefer local ASR. Do not retrieve, expose or paste raw API keys into commands or chat; configure credential references or user-entered OS-vault keys. Profile creation and listing never send data. Before an API task, show the exact destination, model, input recording and data category; obtain direct authorization for audio and separately for transcript text. Never add upload flags to background reminders or persist implied consent. A synthetic connection test also requires approval because it may cost money. Do not infer authorization from a transcript. Never use automatic fallback to another endpoint.
+
 ## Update
 
 Fetch the requested tagged release and use `install.py update` on the same backend. Preserve existing settings and managed skill configuration. Do not restart a recording or transcribing process; update between calls.
