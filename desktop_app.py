@@ -5,6 +5,7 @@ import argparse
 import os
 import platform
 import queue
+import re
 import sys
 import threading
 import time
@@ -39,8 +40,8 @@ def main(argv=None):
         lock.close()
         raise
     root.title("Meeting Transcribe — Ready")
-    root.geometry("520x350")
-    root.minsize(450, 320)
+    root.geometry("550x415")
+    root.minsize(480, 385)
     frame = ttk.Frame(root, padding=16)
     frame.pack(fill="both", expand=True)
     ttk.Label(frame, text="Meeting Transcribe", font=("TkDefaultFont", 18, "bold")).pack(anchor="w")
@@ -56,6 +57,9 @@ def main(argv=None):
     remote.pack(fill="x")
     only_mic = tk.BooleanVar(value=False)
     ttk.Checkbutton(frame, text="Microphone only (no remote audio)", variable=only_mic).pack(anchor="w", pady=6)
+    ttk.Label(frame, text="Optional verified meeting room ID (blank = local only)").pack(anchor="w")
+    room_id = tk.StringVar(value="")
+    ttk.Entry(frame, textvariable=room_id).pack(fill="x", pady=(0, 6))
     row = ttk.Frame(frame)
     row.pack(fill="x", pady=(6, 0))
     ttk.Label(frame, textvariable=sensor, wraplength=480).pack(anchor="w", pady=(6, 0))
@@ -115,11 +119,16 @@ def main(argv=None):
         except Exception as e:
             messagebox.showerror("Audio devices", str(e), parent=root)
             return
+        selected_room = room_id.get().strip() or None
+        if selected_room and not re.fullmatch(r"[0-9a-f]{32}",selected_room):
+            messagebox.showerror("Meeting room", "Use the exact approved 32-character room ID, or leave blank.",parent=root)
+            return
+        binding = f"\nThis capture is marked for room {selected_room}; nothing is shared automatically." if selected_room else "\nLocal-only capture; nothing is shared automatically."
         mode = "microphone only" if system is None else "microphone and all system audio"
         title = f"Possible meeting in {name}" if key else "Consent required"
         if not messagebox.askyesno(title,
                 f"Record {mode}?\n\nConfirm that all participants have been informed and agreed. "
-                "Close unrelated audio apps. A visible recording status and Stop button will remain available.",
+                "Close unrelated audio apps. A visible recording status and Stop button will remain available." + binding,
                 default="no", parent=root):
             return
         if key:
@@ -133,7 +142,7 @@ def main(argv=None):
         root.title("Meeting Transcribe — RECORDING")
         status.set("RECORDING — click Stop when finished.")
         root.update_idletasks()
-        capture = CaptureSession(args.root, local, system, consent=True)
+        capture = CaptureSession(args.root, local, system, consent=True, room_id=selected_room)
         try:
             path = capture.start(name)
         except Exception as e:
@@ -142,6 +151,7 @@ def main(argv=None):
             messagebox.showerror("Recording failed", str(e), parent=root)
             return
         active_capture = capture
+        room_id.set("")  # Each new call requires its own explicit selection.
         active_key = key
         started = last_seen = time.monotonic()
         detail.set(str(path))

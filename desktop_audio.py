@@ -246,9 +246,12 @@ class Track:
 
 
 class CaptureSession:
-    def __init__(self, root, mic, remote, consent=False, system=None):
+    def __init__(self, root, mic, remote, consent=False, system=None, room_id=None):
         if consent is not True:
             raise PermissionError("Obtain all participants' consent before recording.")
+        if room_id is not None and not re.fullmatch(r"[0-9a-f]{32}",room_id):
+            raise ValueError("Use the exact 32-character meeting room ID.")
+        self.room_id = room_id
         self.root, self.mic, self.remote = Path(root), mic, remote
         self.system = system or platform_name()
         self.tracks = []
@@ -290,7 +293,7 @@ class CaptureSession:
                 warnings.append(f"{stem}: no audio frames received")
         if self.path:
             data = {"duration_sec": round(time.monotonic() - self.started_at, 2),
-                    "capture_id": self.capture_id, "started_utc": self.started_utc, "clock_uncertainty_ms": None,
+                    "capture_id": self.capture_id, "meeting_room_id":self.room_id, "started_utc": self.started_utc, "clock_uncertainty_ms": None,
                     "offsets": {stem: track.offset or 0 for stem, track in self.tracks},
                     "tracks": {stem: track.path.name for stem, track in self.tracks if track.frames},
                     "warnings": warnings}

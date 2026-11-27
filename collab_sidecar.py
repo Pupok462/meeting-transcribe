@@ -119,6 +119,11 @@ def write_session(session, tracks, engine, language, metadata=None):
                "duration_ms": duration, "engine": str(engine), "language": str(language),
                "stitched_legacy": bool(metadata.get("segments")),
                "tracks": tracks}
+    room = metadata.get("meeting_room_id")
+    if room is not None:
+        if not isinstance(room,str) or len(room)!=32 or any(c not in "0123456789abcdef" for c in room):
+            raise ValueError("Invalid binding to a meeting room")
+        payload["meeting_room_id"] = room
     path = session / SIDECAR
     atomic_json(path, payload)
     return path

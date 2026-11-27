@@ -32,7 +32,7 @@ ASSET_PREFIX = "https://github.com/OpenWhispr/openwhispr/releases/download/"
 BUNDLED = ("assistant.py", "record.py", "transcribe.py", "pipeline.py", "compress.py",
            "doctor.py", "install.py", "README.md", "LICENSE", "AGENTS.md", "CLAUDE.md",
            "portable.py", "portable_install.py", "desktop_audio.py", "desktop_app.py", "desktop_detector.py", "desktop_lock.py",
-           "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_secure.py", "collab_audio.py", "collab_align.py", "collab_merge.py", "COLLABORATION.md")
+           "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_secure.py", "collab_room.py", "collab_audio.py", "collab_align.py", "collab_merge.py", "COLLABORATION.md", "SECURITY.md", "CHANGELOG.md")
 NATIVE_ARCH = "x64" if platform.machine().lower() in ("x86_64", "amd64") else "arm64"
 REQUIRED_BINS = (f"whisper-server-darwin-{NATIVE_ARCH}", "macos-audio-tap")
 VAD = Path("whisper-vad/ggml-silero-v5.1.2.bin")
@@ -410,7 +410,7 @@ def install(layout, args):
     env = env_for(layout, binary, models, ffmpeg)
     collab_python = ensure_collab_runtime(layout, python, getattr(args, "collab", False), args.install_deps)
     install_files(layout, python, env, args.language, args.model, collab_python=collab_python)
-    config = {"version": "0.4.0", "collaboration": bool(collab_python), "assistant": args.assistant or layout.agent.exists(),
+    config = {"version": "0.5.0", "collaboration": bool(collab_python), "assistant": args.assistant or layout.agent.exists(),
               "python": str(python), "environment": env,
               "language": args.language, "model": args.model,
               "agents": args.agent}
@@ -429,6 +429,34 @@ def install(layout, args):
           "The assistant only offers recording after microphone activity; it never captures automatically.")
     return 0
 
+
+
+def update_args(layout, args):
+    """Build an update from the existing installation, not fresh defaults."""
+    if not layout.config.is_file():
+        raise InstallError("No installed configuration. Use install first.")
+    cfg = json.loads(layout.config.read_text())
+    agents = []
+    for agent in ("codex","claude"):
+        path = agent_skill(layout, agent)
+        if agent in cfg.get("agents", []) or (path.is_file() and SKILL_MARKER in path.read_text()):
+            agents.append(agent)
+    return argparse.Namespace(assistant=bool(cfg.get("assistant",layout.agent.exists())),
+        model=cfg["model"],language=cfg["language"],collab=bool(cfg.get("collaboration",False)),
+        agent=agents,dry_run=args.dry_run,install_deps=args.install_deps)
+
+
+def update(layout,args):
+    new = update_args(layout,args)
+    if not args.dry_run and layout.run.is_dir():
+        # Never restart the login reminder during a currently leased recording.
+        for lease in layout.run.glob("*.json"):
+            try:
+                if json.loads(lease.read_text()).get("expires",0) > time.monotonic():
+                    raise InstallError("A consented recording is active. Finish the meeting before updating.")
+            except (OSError,ValueError,TypeError):
+                continue
+    return install(layout,new)
 
 def main():
     # Same agent command on every OS. Keep the existing optimized macOS
@@ -451,6 +479,9 @@ def main():
             q.add_argument("--language", default="auto")
             q.add_argument("--agent", action="append", choices=("codex", "claude"), default=[])
             q.add_argument("--dry-run", action="store_true")
+    q = sub.add_parser("update", help="Update from this checked-out release, preserving installed settings.")
+    q.add_argument("--install-deps",action="store_true")
+    q.add_argument("--dry-run",action="store_true")
     sub.add_parser("status")
     sub.add_parser("disable-assistant", help="Stop this app's login reminder; do not delete recordings.")
     args = p.parse_args()
@@ -462,6 +493,8 @@ def main():
             return 0 if all(report[k] for k in ("supported_mac", "python", "ffmpeg_dir", "native_bin_dir", "model_dir")) else 1
         if args.command == "install":
             return install(layout, args)
+        if args.command == "update":
+            return update(layout,args)
         if args.command == "status":
             return status(layout)
         if layout.agent.exists():

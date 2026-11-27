@@ -59,12 +59,34 @@ class InstallerTests(unittest.TestCase):
             layout=self.layout(system)
             pi.install_files(layout,"small","auto",True,["codex","claude"])
             self.assertTrue(layout.command("transcribe").exists())
+            self.assertTrue(layout.command("collab").exists())
+            self.assertTrue((layout.root/"collab_room.py").exists())
             self.assertIn("portable.py",layout.command("transcribe").read_text())
             self.assertIn("desktop_app.py",layout.command("record").read_text())
             for agent in ("codex","claude"):
                 content=pi.agent_skill(layout,agent).read_text(encoding="utf-8")
                 self.assertNotIn("MEETING_TRANSCRIBE_COMMAND",content)
                 self.assertIn("meeting-transcribe",content)
+
+    def test_update_preserves_configuration_and_refuses_running_gui(self):
+        layout=self.layout("Linux")
+        pi.install_files(layout,"medium","ru",True,["codex"])
+        layout.manifest.write_text(json.dumps({"model":"medium","language":"ru","assistant":True,"collaboration":True}))
+        args=argparse.Namespace(dry_run=True,install_deps=False)
+        new=pi.update_args(layout,args)
+        self.assertTrue(new.collab)
+        self.assertEqual(new.model,"medium")
+        self.assertEqual(new.language,"ru")
+        self.assertEqual(new.agent,["codex"])
+        lock=InstanceLock(layout.lock)
+        self.assertTrue(lock.acquire())
+        try:
+            with patch.object(pi,"install") as perform:
+                with self.assertRaisesRegex(RuntimeError,"Close"):
+                    pi.update(layout,argparse.Namespace(dry_run=False,install_deps=False))
+                perform.assert_not_called()
+        finally:
+            lock.close()
 
     def test_dry_run_no_files(self):
         layout=self.layout("Linux")

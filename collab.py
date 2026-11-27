@@ -115,8 +115,12 @@ def main(argv=None):
     q.add_argument("--reference",help="Reference epoch ID from inspect")
     q.add_argument("--clock-fallback",action="store_true",help="Use approximate UTC starts where shared evidence is missing.")
     q.add_argument("--audio-output",action="store_true",help="Render aligned stems/mixes ONLY for explicitly shared raw mic audio.")
+    from collab_room import add_parser, run as run_room
+    add_parser(sub)
     args=p.parse_args(argv)
     try:
+        if args.cmd=="room":
+            return run_room(args)
         if args.cmd=="init":
             inv=create_invite(args.title)
             atomic_json(args.out,inv,replace=False)

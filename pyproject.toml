@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "meeting-transcribe-local"
-version = "0.4.0"
+version = "0.5.0"
 description = "Local-first desktop meeting transcription, dual-track audio, and agent-ready Markdown"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -24,4 +24,4 @@ meeting-desktop = "desktop_app:main"
 meeting-collab = "collab:main"
 
 [tool.setuptools]
-py-modules = ["transcribe", "record", "pipeline", "compress", "doctor", "assistant", "portable", "portable_install", "desktop_audio", "desktop_detector", "desktop_app", "desktop_lock", "install", "collab", "collab_sidecar", "collab_bundle", "collab_secure", "collab_audio", "collab_align", "collab_merge"]
+py-modules = ["transcribe", "record", "pipeline", "compress", "doctor", "assistant", "portable", "portable_install", "desktop_audio", "desktop_detector", "desktop_app", "desktop_lock", "install", "collab", "collab_sidecar", "collab_bundle", "collab_secure", "collab_room", "collab_audio", "collab_align", "collab_merge"]

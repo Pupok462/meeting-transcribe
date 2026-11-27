@@ -252,6 +252,7 @@ def prepare_payload(invite, session, *, reference_anchors=False, audio_anchors=F
     local = read_json(session / SIDECAR)
     require(local.get("schema") == SCHEMA and isinstance(local.get("capture_id"), str)
             and HEX32.fullmatch(local["capture_id"]), "Unsupported local per-track sidecar; re-transcribe the session")
+    require(local.get("meeting_room_id") in (None,invite["meeting_id"]), "Capture was recorded for a different meeting room.")
     source = local.get("tracks")
     require(isinstance(source, list) and isinstance(local.get("duration_ms"), int), "Invalid local sidecar")
     secret = unb64(invite["anchor_key"], 32)

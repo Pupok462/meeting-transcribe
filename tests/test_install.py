@@ -6,6 +6,7 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -58,6 +59,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(config["model"], install.MODEL_NAME)
         self.assertEqual(config["language"], "auto")
         self.assertTrue(config["assistant"])
+        self.assertTrue((self.layout.root / "collab_room.py").is_file())
         plist = plistlib.loads(self.layout.agent.read_bytes())
         self.assertTrue(plist["RunAtLoad"])
         self.assertTrue(plist["ProgramArguments"][1].endswith("assistant.py"))
@@ -68,7 +70,7 @@ class InstallTests(unittest.TestCase):
             self.assertTrue(path.exists())
             self.assertIn("Meeting Transcribe/bin/meeting-transcribe", path.read_text())
             self.assertNotIn("MEETING_TRANSCRIBE_COMMAND", path.read_text())
-        for name in ("transcribe", "record", "setup", "doctor", "compress"):
+        for name in ("transcribe", "record", "setup", "doctor", "compress", "collab"):
             path = self.layout.root / "bin" / f"meeting-{name}"
             self.assertTrue(path.is_file())
             self.assertTrue(os.access(path, os.X_OK))
@@ -90,6 +92,23 @@ class InstallTests(unittest.TestCase):
         path.write_text("custom skill")
         self.run_install(self.args())
         self.assertEqual(path.read_text(), "custom skill")
+
+    def test_update_preserves_existing_configuration_and_refuses_active_lease(self):
+        self.run_install(self.args(language="ru",agent=["claude"]))
+        args=argparse.Namespace(dry_run=True,install_deps=False)
+        new=install.update_args(self.layout,args)
+        self.assertEqual(new.language,"ru")
+        self.assertEqual(new.agent,["claude"])
+        self.assertTrue(new.assistant)
+        with patch.object(install,"install",return_value=0) as perform:
+            self.assertEqual(install.update(self.layout,args),0)
+            perform.assert_called_once()
+        lease=self.layout.run/"synthetic.json"
+        lease.write_text(json.dumps({"expires":time.monotonic()+90}))
+        with patch.object(install,"install") as perform:
+            with self.assertRaisesRegex(install.InstallError,"active"):
+                install.update(self.layout,argparse.Namespace(dry_run=False,install_deps=False))
+            perform.assert_not_called()
 
     def test_download_asset_validation(self):
         legit = {"name": "OpenWhispr-arm64.dmg",

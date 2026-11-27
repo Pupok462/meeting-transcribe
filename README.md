@@ -22,7 +22,7 @@ configuration. You do not need to type terminal commands yourself. macOS or
 Windows may still require interactive audio permissions, and an agent without
 local shell access cannot install desktop software.
 
-### Platform support (v0.4.0)
+### Platform support (v0.5.0)
 
 | Platform | Local ASR | System audio | Meeting reminder | Login startup |
 | --- | --- | --- | --- | --- |
@@ -77,6 +77,17 @@ running PulseAudio-compatible desktop session. The portable GUI uses Tk.
 If system prerequisites are missing, the agent should use the official OS
 package manager or Python distribution, with the user's approval.
 
+### Update an existing installation
+
+Ask the agent to fetch the latest tagged release and run its installer
+(with the same backend as before) using `python3 install.py update`;
+use `--install-deps` only if dependencies are missing, after approval.
+`--dry-run` checks the update without modifying the installation. This
+preserves the selected model, language, collaboration, managed agent skills
+and login preference. Update between calls; close the portable recorder
+normally after transcription before upgrading. Recording data and room
+identities are not removed. There is no unattended remote code updater.
+
 ### After one-time setup
 
 1. At desktop login the meeting assistant/recorder starts.
@@ -101,7 +112,7 @@ when necessary. Choose the correct microphone and system output devices
 in the portable GUI; on portable macOS, system audio needs a user-configured
 virtual routing device. No audio routing is silently changed.
 
-## Decentralized collaborative diarization (v0.4)
+## Decentralized collaborative diarization (v0.5)
 
 If several consenting participants run Meeting Transcribe, each device can
 contribute its own precisely timestamped microphone transcript. Any peer
@@ -112,7 +123,15 @@ as aligned stems. Overlapping speech, missing participants, possible echo and
 uncertain attribution remain visible rather than silently guessed.
 
 Ask your agent: **"Enable offline collaborative meeting mode; install
-Meeting Transcribe with --collab and show me how to invite participants."**
+Meeting Transcribe with --collab and create a private room for my next call."**
+
+A room has a random meeting ID, signed invitation, immutable verified device
+roster and designated organizer/merge device. Participants join once per call,
+confirm the roster and then record locally. The recorder can mark each capture
+with the room ID; post-call room export checks the exact recording and scope
+against a preview and encrypts the package only to the organizer. Nothing is
+uploaded without a separate transfer. No platform-specific access to Zoom or
+Meet participant lists is required (or attempted).
 
 See [COLLABORATION.md](COLLABORATION.md) for the complete agent-oriented
 workflow, sharing scopes, pinned participant identities, alignment algorithm,
@@ -120,6 +139,7 @@ manual/UTC fallback, and output formats. Local-only is the default:
 contributions are never automatically uploaded, and each scope requires
 explicit authorization and an exact verified recipient fingerprint. Unrelated
 devices, including other meeting members, cannot decrypt that contribution.
+See [SECURITY.md](SECURITY.md) for the threat model and data-handling boundaries.
 A signed device is not a verified human identity; authorized recipients can
 read and copy their decrypted data, so keep private keys and merged outputs private.
 

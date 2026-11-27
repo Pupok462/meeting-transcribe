@@ -405,8 +405,11 @@ def main():
     ap.add_argument("--language", "-l", default="ru")
     ap.add_argument("--model", "-m", default="ggml-large-v3.bin")
     ap.add_argument("--meeting-lease", help=argparse.SUPPRESS)
+    ap.add_argument("--room-id", help="Mark this recording with the exact approved collaborative room ID (no sending).")
     ap.add_argument("--consent", action="store_true", help="Confirm all participants have been informed and agreed to recording")
     args = ap.parse_args()
+    if args.room_id and not re.fullmatch(r"[0-9a-f]{32}",args.room_id):
+        ap.error("Use the exact 32-character meeting room ID.")
     if not args.consent:
         ap.error("Recording requires all participants' consent; pass --consent after obtaining it.")
     if not sys.stdin.isatty():
@@ -414,6 +417,8 @@ def main():
     if not meeting_lease_valid(args.meeting_lease):
         ap.error("The detected meeting ended or the reminder expired.")
     print("Recording will capture microphone and system audio. Close unrelated audio apps.")
+    if args.room_id:
+        print(f"Local capture bound to room {args.room_id}. No automatic sharing.")
     os.umask(0o077)
 
     stamp = datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S")
@@ -505,6 +510,7 @@ def main():
     json.dump({
         "started": started.isoformat(timespec="seconds"),
         "capture_id": uuid.uuid4().hex,
+        "meeting_room_id": args.room_id,
         "started_utc": datetime.datetime.fromtimestamp(min(first_samples.values()), datetime.timezone.utc).isoformat(timespec="milliseconds") if first_samples else None,
         "clock_uncertainty_ms": None,  # OS clock has not been independently synchronized
         "duration_sec": round(max(me_dur, them_dur)),

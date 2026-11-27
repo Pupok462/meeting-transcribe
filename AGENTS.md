@@ -44,6 +44,10 @@ the work on their behalf rather than returning a list of commands.
    the user's place. If the agent lacks OS/network access, request the normal
    approval or report the blocker rather than circumventing restrictions.
 
+## Update
+
+Fetch the requested tagged release and use `install.py update` on the same backend. Preserve existing settings and managed skill configuration. Do not restart a recording or transcribing process; update between calls.
+
 ## Development
 
 Run `python3 -m unittest discover -v` on macOS, and
@@ -57,7 +61,7 @@ remote voices in the portable version.
 
 For an explicit request, install the optional local collaboration runtime
 with `--collab --install-deps` and use `meeting-collab` (see COLLABORATION.md).
-The protocol is offline file exchange, not a network uploader or discovery
+Prefer the v0.5 private-room workflow in COLLABORATION.md: create/join using a verified full host fingerprint, approve member cards out of band, seal and accept the signed roster, mark or explicitly select the exact capture, preview scopes, obtain direct authorization, then export the encrypted package. Do not treat a preview digest as consent. Do not infer room membership from meeting names or detected apps. Transfer only to the verified organizer after separate direct authorization. The protocol is offline file exchange, not a network uploader or discovery
 service. Keep private per-meeting identity keys outside shared folders.
 Verify both public keys by their full fingerprint out of band before pinning the roster on each device. Never select a recipient from an unverified roster or a display name. Export only encrypted packages to an exact verified recipient fingerprint. For export,
 preview the scope and require direct user authorization for the exact meeting,
@@ -68,5 +72,5 @@ recipient-encrypted contribution files with a verified roster and the local reci
 speech and uncertainty; report disconnected timeline lanes, shared mics and
 missing participants. Do not claim perfect diarization.
 
-Run `python -m unittest tests.test_collab -v` with the collaboration extras
+Run `python -m unittest tests.test_collab tests.test_collab_room -v` with the collaboration extras
 installed for actual signature, alignment and audio-rendering coverage.

@@ -1,4 +1,4 @@
-# Decentralized collaboration (v0.4)
+# Decentralized collaboration (v0.5)
 
 ## Goal
 
@@ -32,6 +32,117 @@ environment. For direct developer usage, install the project extra
 For a standalone local merging machine, this extra is sufficient; an audio
 capture device or Whisper model is not required. No downloads or network
 calls occur while joining, exporting, verifying, aligning, or merging.
+
+## Recommended workflow: private rooms (v0.5)
+
+Ask your local coding agent to **create a private collaborative meeting room**
+or **join this meeting room invitation**. The agent can perform the room commands
+below. The trusted human check of fingerprints cannot be skipped by an agent.
+
+One room corresponds to one call and one explicitly designated organizer/merge
+device (your own computer or a trusted self-hosted workstation). Each device
+keeps its own private identity in the local application room directory, not in
+the shared folder. No private key paths are passed around. There is no automatic
+global discovery, meeting-title matching, broadcast or network transfer.
+
+### Before the call
+
+Organizer:
+
+```sh
+meeting-collab room create --title "Design review" --name Bob --out room.invite.json
+```
+
+Send the invitation privately to consenting participants. Communicate and
+verify the full organizer fingerprint using a trusted meeting channel.
+Participant:
+
+```sh
+meeting-collab room join room.invite.json --name Alice --host-fingerprint BOB_FINGERPRINT --out alice.member.json
+```
+
+Alice returns only her public member card; Bob verifies Alice's full fingerprint
+out of band and admits her:
+
+```sh
+meeting-collab room approve MEETING_ID alice.member.json --fingerprint ALICE_FINGERPRINT
+meeting-collab room seal MEETING_ID --out room.roster.json
+```
+
+Each participant independently accepts the organizer-signed roster, which binds
+the exact invitation and device set. Check the displayed names/fingerprints.
+
+```sh
+meeting-collab room accept MEETING_ID room.roster.json
+meeting-collab room status MEETING_ID
+```
+
+The organizer seals only after all consenting devices are approved.
+The roster is immutable; rejoining with the same device is fine. A changed
+participant set requires a new room. List already joined rooms using
+`meeting-collab room list`. Lost public artifacts can be regenerated with
+`room invite MEETING_ID --out ...` (organizer), `room card MEETING_ID --out ...`
+or `room seal MEETING_ID --out ...` (organizer). Do not share the private
+room directory.
+
+### Record and contribute
+
+The regular recorder stays consent-first. In the portable GUI, enter the
+verified room ID in the optional room field for this call. In native macOS
+manual recording, pass `--room-id MEETING_ID` together with the normal
+consent flag. A marked capture cannot be exported into another room. Such
+marking never authorizes sharing. Ordinary reminder recordings without a
+room ID can also be explicitly associated after the call. Repeated calls
+must use different rooms; the GUI clears the room selection after recording begins.
+
+Once transcription is complete, preview the exact local capture, destination,
+roster and sharing scope:
+
+```sh
+meeting-collab room preview MEETING_ID --session /path/to/session
+```
+
+Show this metadata to the user, verify the recording really belongs to that
+call, and obtain direct approval. The preview returns a confirmation digest
+binding the selected capture revision, room, roster, scope and organizer.
+It does not display transcript text. Consent must come from the user, not
+from the digest.
+
+```sh
+meeting-collab room export MEETING_ID --session /path/to/session --confirm-share PREVIEW_DIGEST --out alice.mtc
+```
+
+Optional sensitive scopes are the same as the advanced commands below; use
+exactly the same flags for preview and export. Changed evidence or scope
+invalidates the confirmation. Export takes a private snapshot of the
+approved evidence, then produces recipient-encrypted ciphertext. A capture
+already contributed through a room cannot be contributed through a different
+room. The file is not uploaded by the program. Explicitly transfer it to the
+organizer using your chosen private transport (e.g. local LAN share, encrypted
+peer file transfer or an organization-owned secure folder). Do not place
+readable outputs or private identities in a synced/shared folder.
+
+### Merge
+
+The organizer places the selected encrypted packages in a per-room inbox,
+including their own contribution if they want their own mic evidence included.
+
+```sh
+meeting-collab room merge MEETING_ID --inbox /path/to/received --out-dir /private/path/to/new-result
+```
+
+Only the approved organizer's matching private key decrypts the packages.
+The merge rejects invalid, wrongly addressed or unverified contributions;
+it does not silently mix different rooms. Add `--audio-output` for explicitly
+provided mic audio or `--clock-fallback` for approximate UTC alignment.
+The result stays local; authorizing this merge does not authorize publishing
+it to others. For a different independent merge device, use a new room or
+the advanced individually addressed export flow below.
+
+## Advanced workflow: manually managed identities and packages
+
+The following lower-level commands remain for custom integrations, research
+and explicit offline exchange. Prefer the room commands for ordinary calls.
 
 ## 1. Create a meeting and identities
 
@@ -222,7 +333,7 @@ The optional `--reference` chooses a particular verified epoch for the first lan
 ## Verification
 
 ```sh
-python -m unittest tests.test_collab -v
+python -m unittest tests.test_collab tests.test_collab_room -v
 ```
 
 The synthetic suite verifies robust skew and drift, spectral landmarks under

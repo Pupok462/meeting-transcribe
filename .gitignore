@@ -41,3 +41,11 @@ roster.json
 timeline.jsonl
 report.json
 collab-venv/
+
+# Private room state and intentionally exchanged room artifacts
+.mt-room-private-*
+.meeting-transcribe/
+room.invite.json
+room.roster.json
+roster.signed.json
+room.json

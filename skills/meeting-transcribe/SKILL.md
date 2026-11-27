@@ -19,7 +19,7 @@ The installed runtime is in `~/Library/Application Support/Meeting Transcribe`. 
 ## Collaborative meeting
 
 When the user explicitly requests collaborative diarization, use `MEETING_COLLAB_COMMAND`
-and the installed COLLABORATION.md. Ask the user to identify the meeting,
+and the installed COLLABORATION.md. Prefer the private room workflow: create or join by verified organizer fingerprint, pin the confirmed roster, preview the exact capture and scopes, ask for direct consent, export only to the organizer. Never treat the preview token as consent. Ask the user to identify the meeting,
 the exact local capture and the intended recipient before exporting. Preview
 the scope first. Own mic text is the minimum; system text, hashed reference
 anchors, acoustic fingerprints, and raw mic audio are separate sensitive

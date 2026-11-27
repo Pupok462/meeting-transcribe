@@ -22,14 +22,14 @@ from desktop_lock import running
 from portable import MODELS, model_ready
 
 SOURCE = Path(__file__).resolve().parent
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 MARKER = "Meeting Transcribe portable installation"
 SKILL_MARKER = "<!-- Installed by Meeting Transcribe; may be updated by its installer. -->"
 FILES = ("portable.py", "portable_install.py", "desktop_audio.py", "desktop_app.py",
          "desktop_detector.py", "desktop_lock.py", "pipeline.py", "install.py",
          "assistant.py", "record.py", "transcribe.py", "doctor.py", "compress.py",
-         "README.md", "AGENTS.md", "CLAUDE.md", "LICENSE", "COLLABORATION.md",
-         "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_secure.py", "collab_audio.py", "collab_align.py", "collab_merge.py")
+         "README.md", "AGENTS.md", "CLAUDE.md", "LICENSE", "COLLABORATION.md", "SECURITY.md", "CHANGELOG.md",
+         "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_secure.py", "collab_room.py", "collab_audio.py", "collab_align.py", "collab_merge.py")
 
 
 @dataclass(frozen=True)
@@ -339,7 +339,7 @@ def install(layout, args):
             raise RuntimeError("Collaboration dependencies failed to import.")
     install_files(layout, args.model, args.language, args.assistant, args.agent)
     config = {"version": VERSION, "platform": layout.system, "model": args.model, "collaboration": collab_ready,
-              "language": args.language, "assistant": args.assistant or layout.startup.exists(),
+              "language": args.language, "assistant": args.assistant or layout.startup.exists(), "agents": args.agent,
               "commands": {name: str(layout.command(name)) for name in ("transcribe", "record", "setup", "collab")},
               "recordings": str(layout.recordings)}
     atomic_write(layout.manifest, json.dumps(config, indent=2).encode())
@@ -366,6 +366,29 @@ def smoke(layout):
     print("ASR runtime smoke passed with synthetic silence. This does not test speech quality or capture permissions.")
 
 
+
+def update_args(layout,args):
+    if not layout.manifest.is_file():
+        raise RuntimeError("No installed configuration. Use install first.")
+    cfg = json.loads(layout.manifest.read_text(encoding="utf-8"))
+    agents = []
+    for agent in ("codex","claude"):
+        path = agent_skill(layout,agent)
+        if agent in cfg.get("agents",[]) or (path.is_file() and SKILL_MARKER in path.read_text(encoding="utf-8")):
+            agents.append(agent)
+    return argparse.Namespace(assistant=bool(cfg.get("assistant",layout.startup.exists())),
+        model=cfg["model"],language=cfg["language"],collab=bool(cfg.get("collaboration",False)),
+        agent=agents,dry_run=args.dry_run,install_deps=args.install_deps)
+
+
+def update(layout,args):
+    new = update_args(layout,args)
+    # The GUI owns live capture and transcribing workers. Closing it normally
+    # preserves existing recordings and avoids restarting a meeting.
+    if not args.dry_run and layout.lock.exists() and running(layout.lock):
+        raise RuntimeError("Close the Meeting Transcribe window after the current meeting/transcription, then update.")
+    return install(layout,new)
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="command", required=True)
@@ -379,6 +402,9 @@ def main(argv=None):
             q.add_argument("--language", default="auto")
             q.add_argument("--agent", action="append", choices=("codex", "claude"), default=[])
             q.add_argument("--dry-run", action="store_true")
+    q = sub.add_parser("update", help="Update from this checked-out release, preserving installed settings.")
+    q.add_argument("--install-deps",action="store_true")
+    q.add_argument("--dry-run",action="store_true")
     sub.add_parser("status")
     sub.add_parser("smoke-test")
     sub.add_parser("disable-assistant")
@@ -391,6 +417,8 @@ def main(argv=None):
             return 0 if info["supported"] and info["dependencies"] and info["model_ready"] else 1
         if args.command == "install":
             return install(layout, args)
+        if args.command == "update":
+            return update(layout,args)
         if args.command == "status":
             cfg = json.loads(layout.manifest.read_text(encoding="utf-8")) if layout.manifest.exists() else None
             print(json.dumps({"configuration": cfg, "startup_registered": layout.startup.exists(),
