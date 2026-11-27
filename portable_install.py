@@ -22,13 +22,14 @@ from desktop_lock import running
 from portable import MODELS, model_ready
 
 SOURCE = Path(__file__).resolve().parent
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 MARKER = "Meeting Transcribe portable installation"
 SKILL_MARKER = "<!-- Installed by Meeting Transcribe; may be updated by its installer. -->"
 FILES = ("portable.py", "portable_install.py", "desktop_audio.py", "desktop_app.py",
          "desktop_detector.py", "desktop_lock.py", "pipeline.py", "install.py",
          "assistant.py", "record.py", "transcribe.py", "doctor.py", "compress.py",
-         "README.md", "AGENTS.md", "CLAUDE.md", "LICENSE")
+         "README.md", "AGENTS.md", "CLAUDE.md", "LICENSE", "COLLABORATION.md",
+         "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_audio.py", "collab_align.py", "collab_merge.py")
 
 
 @dataclass(frozen=True)
@@ -265,6 +266,7 @@ def install_skill(layout, agent):
         src = SOURCE / "SKILL.md"
     body = src.read_text(encoding="utf-8").replace("MEETING_TRANSCRIBE_COMMAND", command_ref(layout.command("transcribe"), layout.system))
     body = body.replace("MEETING_SETUP_COMMAND", command_ref(layout.command("setup"), layout.system))
+    body = body.replace("MEETING_COLLAB_COMMAND", command_ref(layout.command("collab"), layout.system))
     body = body.replace("~/Library/Application Support/Meeting Transcribe", str(layout.root))
     body = body.replace("~/Recordings/meetings", str(layout.recordings))
     atomic_write(path, (body + "\n" + SKILL_MARKER + "\n").encode("utf-8"))
@@ -282,6 +284,7 @@ def install_files(layout, model, language, reminder, agents):
         "transcribe": [layout.python, layout.root / "portable.py", "--model-path", layout.model(model), "--language", language],
         "record": gui_args(layout, model, language, reminder),
         "setup": [layout.python, layout.root / "portable_install.py"],
+        "collab": [layout.python, layout.root / "collab.py"],
     }
     for name, args in wrappers.items():
         shell_wrapper(layout.command(name), args, layout.system)
@@ -323,10 +326,21 @@ def install(layout, args):
         subprocess.run([str(layout.python), "-c",
                         "from portable import download_model; import sys; download_model(sys.argv[1], sys.argv[2])",
                         args.model, str(layout.model(args.model))], cwd=SOURCE, check=True)
+    collab_ready = subprocess.run([str(layout.python), "-c", "import cryptography, numpy"],
+                                  capture_output=True).returncode == 0
+    if getattr(args, "collab", False) and not collab_ready:
+        if not args.install_deps:
+            raise RuntimeError("Missing collaboration packages; re-run with --collab --install-deps.")
+        subprocess.run([str(layout.python), "-m", "pip", "install", "--only-binary=:all:",
+                        "cryptography>=41", "numpy>=1.24"], check=True)
+        collab_ready = subprocess.run([str(layout.python), "-c", "import cryptography, numpy"],
+                                      capture_output=True).returncode == 0
+        if not collab_ready:
+            raise RuntimeError("Collaboration dependencies failed to import.")
     install_files(layout, args.model, args.language, args.assistant, args.agent)
-    config = {"version": VERSION, "platform": layout.system, "model": args.model,
+    config = {"version": VERSION, "platform": layout.system, "model": args.model, "collaboration": collab_ready,
               "language": args.language, "assistant": args.assistant or layout.startup.exists(),
-              "commands": {name: str(layout.command(name)) for name in ("transcribe", "record", "setup")},
+              "commands": {name: str(layout.command(name)) for name in ("transcribe", "record", "setup", "collab")},
               "recordings": str(layout.recordings)}
     atomic_write(layout.manifest, json.dumps(config, indent=2).encode())
     if args.assistant:
@@ -361,6 +375,7 @@ def main(argv=None):
         q.add_argument("--model", choices=MODELS, default="small")
         if command == "install":
             q.add_argument("--install-deps", action="store_true")
+            q.add_argument("--collab", action="store_true", help="Install offline collaboration dependencies.")
             q.add_argument("--language", default="auto")
             q.add_argument("--agent", action="append", choices=("codex", "claude"), default=[])
             q.add_argument("--dry-run", action="store_true")

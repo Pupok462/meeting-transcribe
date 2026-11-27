@@ -39,6 +39,8 @@ import wave
 import urllib.error
 import urllib.request
 
+from collab_sidecar import from_rows as collab_track, write_session as collab_sidecar
+
 from pipeline import (  # noqa: E402
     HALLUCINATIONS,
     LOCAL_LABEL,
@@ -896,6 +898,7 @@ def main():
             print(f"расшифровываю ({args.model}, язык={args.language})…")
             srv = WhisperServer(args.model, args.language)
             lines = []
+            source_tracks = []
             try:
                 srv.wait_ready()
                 with tempfile.TemporaryDirectory() as tmp:
@@ -909,6 +912,11 @@ def main():
                             got = [(st, en, w or who, tx) for st, en, w, tx in got]
                         else:
                             got = collect(res, [], who)
+                        # Collaborative evidence uses raw track time, without
+                        # the single-device duration-stretch heuristic.
+                        source_tracks.append(collab_track(
+                            "mic" if os.path.basename(path).startswith("me.") else "system",
+                            path, got, shift, lengths[path]))
                         got, looped = collapse_loops(got)
                         if looped:
                             print(f"  {who}: схлопнуто зацикливаний {looped} строк")
@@ -920,6 +928,7 @@ def main():
                         print(f"  {who}: {time.time()-t0:.0f}с")
             finally:
                 srv.close()
+            collab_sidecar(session, source_tracks, args.model, args.language, meta)
         lines.sort(key=lambda r: (r[0] is None, r[0] or 0))
         attribution = "точно, по источнику звука (отдельные треки)"
         source_label = session

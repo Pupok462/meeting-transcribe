@@ -11,6 +11,7 @@ import subprocess
 import threading
 import time
 import wave
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -252,6 +253,8 @@ class CaptureSession:
         self.system = system or platform_name()
         self.tracks = []
         self.started_at = None
+        self.started_utc = None
+        self.capture_id = uuid.uuid4().hex
         self.path = None
 
     def start(self, name="Meeting"):
@@ -261,6 +264,7 @@ class CaptureSession:
         self.path = self.root / (datetime.datetime.now().strftime("%Y-%m-%d-%H%M%S-%f") + "-" + name)
         self.path.mkdir(parents=True, exist_ok=False, mode=0o700)
         self.started_at = time.monotonic()
+        self.started_utc = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds")
         for stem, device in (("me", self.mic), ("them", self.remote)):
             if device is None:
                 continue
@@ -286,6 +290,7 @@ class CaptureSession:
                 warnings.append(f"{stem}: no audio frames received")
         if self.path:
             data = {"duration_sec": round(time.monotonic() - self.started_at, 2),
+                    "capture_id": self.capture_id, "started_utc": self.started_utc, "clock_uncertainty_ms": None,
                     "offsets": {stem: track.offset or 0 for stem, track in self.tracks},
                     "tracks": {stem: track.path.name for stem, track in self.tracks if track.frames},
                     "warnings": warnings}

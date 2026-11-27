@@ -31,6 +31,7 @@ import sys
 import threading
 import time
 import wave
+import uuid
 from pathlib import Path
 
 TAP = os.path.join(os.path.expanduser(os.getenv("MT_BIN_DIR", "/Applications/OpenWhispr.app/Contents/Resources/bin")), "macos-audio-tap")
@@ -323,7 +324,7 @@ class MicRecorder:
         return ""
 
 
-def measure_offsets(paths, timeout=30, should_continue=lambda: True):
+def measure_offsets(paths, timeout=30, should_continue=lambda: True, first_samples=None):
     """На сколько дорожки разъехались на старте, в секундах от самой ранней.
 
     ffmpeg открывает устройство через avfoundation с задержкой в несколько
@@ -335,19 +336,22 @@ def measure_offsets(paths, timeout=30, should_continue=lambda: True):
     времени запуска процесса — только это совпадает с t=0 дорожки.
     """
     WAV_HEADER = 44
-    deadline = time.time() + timeout
+    base_mono, base_wall = time.monotonic(), time.time()
+    deadline = base_mono + timeout
     firsts = {}
     pending = {k: v for k, v in paths.items() if v}
-    while time.time() < deadline and len(firsts) < len(pending) and should_continue():
+    while time.monotonic() < deadline and len(firsts) < len(pending) and should_continue():
         for key, path in pending.items():
             if key in firsts:
                 continue
             try:
                 if os.path.getsize(path) > WAV_HEADER:
-                    firsts[key] = time.time()
+                    firsts[key] = time.monotonic()
             except OSError:
                 pass
         time.sleep(0.05)
+    if first_samples is not None:
+        first_samples.update({k: base_wall + v - base_mono for k, v in firsts.items()})
     if len(firsts) < 2:
         return {k: 0.0 for k in firsts}
     base = min(firsts.values())
@@ -431,6 +435,7 @@ def main():
     started = datetime.datetime.now()
     tap_ok = False
     offsets = {}
+    first_samples = {}
 
     def on_sig(*_):
         stop.set()
@@ -448,7 +453,7 @@ def main():
             return 1
         mic.start()
         offsets = measure_offsets({"me": me, "them": them if tap_ok else None},
-                                  should_continue=should_continue)
+                                  should_continue=should_continue, first_samples=first_samples)
         print(f"\nRecording: {session}")
         print(f"Microphone: [{idx}] {mic_name}")
         print(f"System audio: {'active' if tap_ok else 'NOT CAPTURED — ' + (tap.error or '')}")
@@ -499,6 +504,9 @@ def main():
 
     json.dump({
         "started": started.isoformat(timespec="seconds"),
+        "capture_id": uuid.uuid4().hex,
+        "started_utc": datetime.datetime.fromtimestamp(min(first_samples.values()), datetime.timezone.utc).isoformat(timespec="milliseconds") if first_samples else None,
+        "clock_uncertainty_ms": None,  # OS clock has not been independently synchronized
         "duration_sec": round(max(me_dur, them_dur)),
         "mic_device": mic_name,
         "tracks": {"me": "me.wav" if me_dur > 0 else None, "them": "them.wav" if them_dur > 0 else None},

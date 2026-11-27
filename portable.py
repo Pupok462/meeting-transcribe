@@ -9,6 +9,7 @@ import tempfile
 import wave
 from pathlib import Path
 
+from collab_sidecar import from_rows as collab_track, write_session as collab_sidecar
 from pipeline import LOCAL_LABEL, is_hallucination, merge_turns, render_turns, strip_leak
 
 MODELS = ("tiny", "base", "small", "medium", "large-v3", "large-v3-turbo")
@@ -103,16 +104,26 @@ def transcribe(source, model_path, language="auto", session=False, device="cpu",
         raise FileNotFoundError(source)
     engine = engine if engine is not None else load_model(model_path, device)
     rows, detected = [], []
+    source_tracks = []
     errors = []
     for path, label, shift in tracks:
         try:
-            result, lang = rows_from_model(engine, path, language, label, shift)
-            rows.extend(result)
+            raw, lang = rows_from_model(engine, path, language, label, 0)
+            if session:
+                seconds = None
+                if path.suffix == ".wav":
+                    with wave.open(str(path), "rb") as wav:
+                        seconds = wav.getnframes() / wav.getframerate()
+                source_tracks.append(collab_track("mic" if path.name.startswith("me.") else "system",
+                                                   path, raw, shift, seconds))
+            rows.extend((a + shift, b + shift, who, text) for a, b, who, text in raw)
             detected.append(lang)
         except Exception as exc:
             errors.append(f"{path.name}: {exc}")
     if len(errors) == len(tracks):
         raise RuntimeError("No audio could be decoded: " + "; ".join(errors))
+    if session:
+        collab_sidecar(source, source_tracks, "faster-whisper", language)
     rows.sort(key=lambda r: r[0])
     if session and len(tracks) > 1 and not keep_echo:
         rows, _ = strip_leak(rows)

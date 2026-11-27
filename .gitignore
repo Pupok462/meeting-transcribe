@@ -29,3 +29,15 @@ dictionary.txt
 Recordings/
 recordings/
 chrome-profile/
+
+# Collaboration artifacts can contain private recordings or meeting metadata.
+*.mtc
+*.private.json
+*.identity.json
+*.member.json
+meeting.segments.json
+invite.json
+roster.json
+timeline.jsonl
+report.json
+collab-venv/

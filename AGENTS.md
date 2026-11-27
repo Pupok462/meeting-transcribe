@@ -52,3 +52,21 @@ on other supported desktop OSes. Preserve separate native and portable backend
 behavior and document differences. A possible meeting is inferred from mic
 activity; do not promise detection of every meeting or individually identified
 remote voices in the portable version.
+
+## Collaborative diarization
+
+For an explicit request, install the optional local collaboration runtime
+with `--collab --install-deps` and use `meeting-collab` (see COLLABORATION.md).
+The protocol is offline file exchange, not a network uploader or discovery
+service. Keep private per-meeting identity keys outside shared folders.
+Verify public member cards out of band before pinning the roster. For export,
+preview the scope and require direct user authorization for the exact meeting,
+local capture, intended recipient and selected sensitive categories
+(reference anchors, acoustic fingerprints, system text or raw mic audio).
+Never assume consent to share follows from consent to record. Merge only
+authorized contribution files. Preserve provenance, independent overlapping
+speech and uncertainty; report disconnected timeline lanes, shared mics and
+missing participants. Do not claim perfect diarization.
+
+Run `python -m unittest tests.test_collab -v` with the collaboration extras
+installed for actual signature, alignment and audio-rendering coverage.

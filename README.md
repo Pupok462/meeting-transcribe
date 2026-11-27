@@ -22,7 +22,7 @@ configuration. You do not need to type terminal commands yourself. macOS or
 Windows may still require interactive audio permissions, and an agent without
 local shell access cannot install desktop software.
 
-### Platform support (v0.3.0)
+### Platform support (v0.4.0)
 
 | Platform | Local ASR | System audio | Meeting reminder | Login startup |
 | --- | --- | --- | --- | --- |
@@ -100,6 +100,25 @@ be detected and muting may end a detected session. Use manual recording
 when necessary. Choose the correct microphone and system output devices
 in the portable GUI; on portable macOS, system audio needs a user-configured
 virtual routing device. No audio routing is silently changed.
+
+## Decentralized collaborative diarization (v0.4)
+
+If several consenting participants run Meeting Transcribe, each device can
+contribute its own precisely timestamped microphone transcript. Any peer
+can merge the signed contributions offline: no mandatory server, account
+or external service. Optional, explicitly authorized reference fingerprints
+help align clock offset and drift; optional raw own-mic WAVs can be rendered
+as aligned stems. Overlapping speech, missing participants, possible echo and
+uncertain attribution remain visible rather than silently guessed.
+
+Ask your agent: **"Enable offline collaborative meeting mode; install
+Meeting Transcribe with --collab and show me how to invite participants."**
+
+See [COLLABORATION.md](COLLABORATION.md) for the complete agent-oriented
+workflow, sharing scopes, pinned participant identities, alignment algorithm,
+manual/UTC fallback, and output formats. Local-only is the default:
+contributions are never automatically uploaded, and each scope requires
+explicit authorization. A signed device is not a verified human identity.
 
 ## Core pipeline
 

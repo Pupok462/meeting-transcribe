@@ -31,7 +31,8 @@ RELEASE_API = "https://api.github.com/repos/OpenWhispr/openwhispr/releases/lates
 ASSET_PREFIX = "https://github.com/OpenWhispr/openwhispr/releases/download/"
 BUNDLED = ("assistant.py", "record.py", "transcribe.py", "pipeline.py", "compress.py",
            "doctor.py", "install.py", "README.md", "LICENSE", "AGENTS.md", "CLAUDE.md",
-           "portable.py", "portable_install.py", "desktop_audio.py", "desktop_app.py", "desktop_detector.py", "desktop_lock.py")
+           "portable.py", "portable_install.py", "desktop_audio.py", "desktop_app.py", "desktop_detector.py", "desktop_lock.py",
+           "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_audio.py", "collab_align.py", "collab_merge.py", "COLLABORATION.md")
 NATIVE_ARCH = "x64" if platform.machine().lower() in ("x86_64", "amd64") else "arm64"
 REQUIRED_BINS = (f"whisper-server-darwin-{NATIVE_ARCH}", "macos-audio-tap")
 VAD = Path("whisper-vad/ggml-silero-v5.1.2.bin")
@@ -275,6 +276,7 @@ def install_skill(layout, agent):
         "MEETING_TRANSCRIBE_COMMAND",
         shlex.quote(str(layout.root / "bin/meeting-transcribe")))
     contents = contents.replace("MEETING_SETUP_COMMAND", shlex.quote(str(layout.root / "bin/meeting-setup")))
+    contents = contents.replace("MEETING_COLLAB_COMMAND", shlex.quote(str(layout.root / "bin/meeting-collab")))
     # Preserve the front matter at the beginning; the marker goes after it.
     contents += "\n" + SKILL_MARKER + "\n"
     if destination.exists() and SKILL_MARKER not in destination.read_text():
@@ -285,7 +287,7 @@ def install_skill(layout, agent):
     return True
 
 
-def install_files(layout, python, env, language, model):
+def install_files(layout, python, env, language, model, collab_python=None):
     # The fixed, private installation has no dependence on the clone directory.
     for directory in (layout.root, layout.run, layout.logs):
         directory.mkdir(parents=True, exist_ok=True)
@@ -298,7 +300,7 @@ def install_files(layout, python, env, language, model):
     if source_skill.exists():
         atomic_write(layout.root / "SKILL.md", source_skill.read_bytes())
     commands = {"transcribe": "transcribe.py", "record": "record.py",
-                "compress": "compress.py", "doctor": "doctor.py", "setup": "install.py"}
+                "compress": "compress.py", "doctor": "doctor.py", "setup": "install.py", "collab": "collab.py"}
     exports = "".join(f"export {key}={shlex.quote(value)}\n" for key, value in env.items())
     for command, script in commands.items():
         path = layout.root / "bin" / f"meeting-{command}"
@@ -308,7 +310,7 @@ def install_files(layout, python, env, language, model):
         elif command == "doctor":
             defaults = ["--model", model]
         shell = ("#!/bin/sh\n" + exports + "exec " +
-                 shlex.join([str(python), str(layout.root / script)] + defaults) + ' "$@"\n')
+                 shlex.join([str(collab_python if command == "collab" and collab_python else python), str(layout.root / script)] + defaults) + ' "$@"\n')
         atomic_write(path, shell.encode(), 0o700)
         public = layout.home / ".local/bin" / path.name
         public.parent.mkdir(parents=True, exist_ok=True)
@@ -343,6 +345,26 @@ def status(layout):
                       "recordings": str(layout.recordings),
                       "permissions_verified": False}, indent=2))
     return 0 if config else 1
+
+
+def ensure_collab_runtime(layout, python, requested, install_deps):
+    venv = layout.root / "collab-venv"
+    executable = venv / "bin/python"
+    def ready():
+        return executable.is_file() and subprocess.run(
+            [str(executable), "-c", "import cryptography, numpy"], capture_output=True).returncode == 0
+    if ready():
+        return executable
+    if not requested:
+        return None
+    if not install_deps:
+        raise InstallError("Collaboration dependencies missing. Re-run with --collab --install-deps.")
+    execute([python, "-m", "venv", venv])
+    execute([executable, "-m", "pip", "install", "--only-binary=:all:",
+             "cryptography>=41", "numpy>=1.24"])
+    if not ready():
+        raise InstallError("Collaboration dependencies could not import.")
+    return executable
 
 
 def install(layout, args):
@@ -386,8 +408,9 @@ def install(layout, args):
     execute([python, "-c", "import sys; assert sys.version_info >= (3, 10)"],
             stdout=subprocess.DEVNULL)
     env = env_for(layout, binary, models, ffmpeg)
-    install_files(layout, python, env, args.language, args.model)
-    config = {"version": "0.3.0", "assistant": args.assistant or layout.agent.exists(),
+    collab_python = ensure_collab_runtime(layout, python, getattr(args, "collab", False), args.install_deps)
+    install_files(layout, python, env, args.language, args.model, collab_python=collab_python)
+    config = {"version": "0.4.0", "collaboration": bool(collab_python), "assistant": args.assistant or layout.agent.exists(),
               "python": str(python), "environment": env,
               "language": args.language, "model": args.model,
               "agents": args.agent}
@@ -424,6 +447,7 @@ def main():
         if cmd == "install":
             q.add_argument("--install-deps", action="store_true",
                            help="Authorize official dependency downloads and Homebrew FFmpeg installation.")
+            q.add_argument("--collab", action="store_true", help="Install offline collaboration dependencies in a private environment.")
             q.add_argument("--language", default="auto")
             q.add_argument("--agent", action="append", choices=("codex", "claude"), default=[])
             q.add_argument("--dry-run", action="store_true")
