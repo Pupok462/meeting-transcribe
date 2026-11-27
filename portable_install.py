@@ -29,7 +29,7 @@ FILES = ("portable.py", "portable_install.py", "desktop_audio.py", "desktop_app.
          "desktop_detector.py", "desktop_lock.py", "pipeline.py", "install.py",
          "assistant.py", "record.py", "transcribe.py", "doctor.py", "compress.py",
          "README.md", "AGENTS.md", "CLAUDE.md", "LICENSE", "COLLABORATION.md",
-         "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_audio.py", "collab_align.py", "collab_merge.py")
+         "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_secure.py", "collab_audio.py", "collab_align.py", "collab_merge.py")
 
 
 @dataclass(frozen=True)

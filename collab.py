@@ -10,9 +10,10 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from collab_bundle import (create_invite, create_identity, export_bundle, make_roster,
+from collab_bundle import (create_invite, create_identity, make_roster,
                            read_json, validate_invite, load_roster, read_bundle,
-                           prepare_payload, require, MAX_JSON)
+                           require, MAX_JSON)
+from collab_secure import export_encrypted, decrypt_encrypted, merge_encrypted, recipient_card
 from collab_align import solve
 from collab_merge import merge_rows, write_results
 from collab_audio import render_lane
@@ -93,7 +94,8 @@ def main(argv=None):
     q.add_argument("--confirm-verified",action="store_true")
     q=sub.add_parser("export",help="Explicitly export one local capture epoch.")
     q.add_argument("invite");q.add_argument("--identity",required=True);q.add_argument("--session",required=True)
-    q.add_argument("--out");q.add_argument("--recipient")
+    q.add_argument("--out");q.add_argument("--roster",required=True)
+    q.add_argument("--recipient",required=True, help="Exact verified recipient fingerprint from roster")
     q.add_argument("--confirm-share",action="store_true",help="Confirm authorization for this recipient and selected scope.")
     q.add_argument("--preview",action="store_true",help="Print sharing scope and counts only; do not write a bundle.")
     q.add_argument("--reference-anchors",action="store_true",help="Opt in to sharing hashed system-reference text cues (sensitive).")
@@ -103,11 +105,11 @@ def main(argv=None):
     q.add_argument("--shared-room",action="store_true",help="This microphone is not exclusive to one participant.")
     q.add_argument("--start-utc",help="Explicit ISO 8601 time with timezone for legacy capture")
     q.add_argument("--clock-uncertainty-ms",type=int)
-    q=sub.add_parser("inspect",help="Verify and inspect one signed contribution; no content extraction.")
-    q.add_argument("invite");q.add_argument("bundle");q.add_argument("--roster")
-    q=sub.add_parser("merge",help="Merge signed contributions locally; any participant can do this.")
+    q=sub.add_parser("inspect",help="Verify and inspect an encrypted contribution addressed to this identity.")
+    q.add_argument("invite");q.add_argument("bundle");q.add_argument("--roster",required=True);q.add_argument("--identity",required=True)
+    q=sub.add_parser("merge",help="Merge encrypted contributions locally; only the intended verified recipient can decrypt them.")
     q.add_argument("invite");q.add_argument("bundles",nargs="*");q.add_argument("--inbox")
-    q.add_argument("--roster");q.add_argument("--allow-unpinned",action="store_true")
+    q.add_argument("--roster",required=True);q.add_argument("--identity",required=True)
     q.add_argument("--out-dir",required=True)
     q.add_argument("--manual-anchors",help="JSON list of paired epoch times in milliseconds")
     q.add_argument("--reference",help="Reference epoch ID from inspect")
@@ -134,6 +136,8 @@ def main(argv=None):
                 atomic_json(args.out,make_roster(inv,cards),replace=False)
                 print(f"Roster pinned: {args.out}")
             elif args.cmd=="export":
+                roster=load_roster(args.roster,inv)
+                card=recipient_card(inv,args.identity,roster,args.recipient)
                 options={"reference_anchors":args.reference_anchors,"audio_anchors":args.audio_anchors,
                          "system_text":args.share_system_text,"mic_audio":args.share_mic_audio,
                          "shared_room":args.shared_room,"start_utc":args.start_utc,
@@ -143,23 +147,24 @@ def main(argv=None):
                     # only, and nothing is written or transmitted.
                     from collab_sidecar import SIDECAR
                     local=read_json(Path(args.session)/SIDECAR)
-                    print(json.dumps({"meeting":inv["title"],"recipient":args.recipient,
+                    print(json.dumps({"meeting":inv["title"],"recipient":card["name"],"recipient_fingerprint":card["participant_id"],
                         "capture_id":local["capture_id"],"scope":dict(options,mic_text=True),
                         "tracks":[{"role":t["role"],"local_segment_count":len(t["segments"])}
                                   for t in local["tracks"]]},ensure_ascii=False,indent=2))
                 else:
                     require(args.out and args.recipient,"Provide --out and --recipient")
-                    export_bundle(inv,args.identity,args.session,args.out,recipient=args.recipient,
+                    export_encrypted(inv,args.identity,args.session,args.out,roster=roster,recipient=args.recipient,
                                   confirm_share=args.confirm_share,**options)
-                    print(f"Contribution saved locally: {args.out}. Transfer to the agreed recipient explicitly.")
+                    print(f"Encrypted contribution saved locally: {args.out}. Transfer to the agreed recipient explicitly.")
             elif args.cmd=="inspect":
-                roster=load_roster(args.roster,inv) if args.roster else None
-                bundle=read_bundle(args.bundle,inv,roster,allow_unpinned=roster is None)
-                result=inspect(bundle)
-                result["identity_policy"]="pinned-roster" if roster else "self-declared-unpinned-key"
+                roster=load_roster(args.roster,inv)
+                with tempfile.TemporaryDirectory(prefix="mt-private-") as private:
+                    bundle=decrypt_encrypted(args.bundle,Path(private)/"inner.zip",inv,args.identity,roster)
+                    result=inspect(bundle)
+                    result["identity_policy"]="pinned-roster + encrypted recipient"
                 print(json.dumps(result,ensure_ascii=False,indent=2))
             else:
-                roster=load_roster(args.roster,inv) if args.roster else None
+                roster=load_roster(args.roster,inv)
                 paths=list(args.bundles)
                 if args.inbox:
                     inbox=Path(args.inbox)
@@ -167,7 +172,7 @@ def main(argv=None):
                     paths.extend(str(x) for x in sorted(inbox.glob("*.mtc")) if x.is_file() and not x.is_symlink())
                 candidates=read_json(args.manual_anchors,1_000_000) if args.manual_anchors else []
                 require(isinstance(candidates,list) and len(candidates)<=500,"Invalid manual anchor list")
-                report=merge(inv,paths,args.out_dir,roster=roster,allow_unpinned=args.allow_unpinned,
+                report=merge_encrypted(inv,paths,args.out_dir,roster=roster,identity=args.identity,
                              manual_edges=candidates,clock_fallback=args.clock_fallback,
                              reference=args.reference,audio_output=args.audio_output)
                 print(f"Saved {args.out_dir}/meeting.transcript.md and timeline.jsonl, report.json")

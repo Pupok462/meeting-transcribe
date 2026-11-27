@@ -2,7 +2,7 @@
 
 ## Goal
 
-Replace the fundamental ambiguity of a single mixed remote track with signed,
+Replace the fundamental ambiguity of a single mixed remote track with signed, recipient-encrypted,
 independent observations from consenting participant devices. Each peer records
 and transcribes locally. An explicitly chosen peer (or an organization's own
 offline workstation/server) receives contributions, aligns them, and produces
@@ -42,7 +42,7 @@ participants. No global account or external service exists.
 meeting-collab init --title "Design review" --out invite.json
 ```
 
-Each participant creates a local per-meeting Ed25519 keypair. Store the
+Each participant creates local per-meeting Ed25519 signing and X25519 encryption keypairs. Store the
 private identity **outside any shared folder**. Share only the public member
 card; verify names/key fingerprints through an agreed trusted channel.
 
@@ -52,8 +52,9 @@ meeting-collab join invite.json --name Alice --identity alice.private.json --pub
 meeting-collab roster invite.json alice.member.json bob.member.json --confirm-verified --out roster.json
 ```
 
-Each peer who wants to merge independently can keep a copy of the verified
-roster. A signature proves authorship by the pinned device key, not that a
+Keep the verified roster locally on every exporting and merging device.
+Verify the full fingerprint (which binds both public keys) in an authenticated
+channel; never trust a roster supplied by an unknown person or a meeting title alone. A signature proves authorship by the pinned device key, not that a
 person's name or every claim in their transcript is truthful.
 
 ## 2. Record and transcribe locally
@@ -71,14 +72,18 @@ For an older session, run the current installed `meeting-transcribe --session
 
 ## 3. Explicitly export an agreed scope
 
+Replace `BOB_FULL_FINGERPRINT` with the full fingerprint Bob confirmed in the private meeting channel; never use a display name as a recipient.
+
 Preview the sharing scope and counts. Every participant must approve their
-specific local recording, recipient and categories of shared data. A consent
+specific local recording, recipient fingerprint and categories of shared data.
+Choose one verified device to merge. The invitation alone does not authorize
+export or grant decryption access. A consent
 receipt captures the exporter's acknowledgement, not legal consent on
 behalf of anyone else.
 
 ```sh
-meeting-collab export invite.json --identity alice.private.json --session /path/to/alice-session --recipient "Design review participants" --preview
-meeting-collab export invite.json --identity alice.private.json --session /path/to/alice-session --recipient "Design review participants" --confirm-share --out alice.mtc
+meeting-collab export invite.json --identity alice.private.json --session /path/to/alice-session --roster roster.json --recipient BOB_FULL_FINGERPRINT --preview
+meeting-collab export invite.json --identity alice.private.json --session /path/to/alice-session --roster roster.json --recipient BOB_FULL_FINGERPRINT --confirm-share --out alice.mtc
 ```
 
 By default a bundle includes **only local-mic ASR text**, corresponding
@@ -99,30 +104,45 @@ For the best alignment, **if everyone consents to the specific scope**,
 participants can export with both reference and acoustic anchors:
 
 ```sh
-meeting-collab export invite.json --identity alice.private.json --session /path/to/alice-session --recipient "Design review participants" --reference-anchors --audio-anchors --confirm-share --out alice.mtc
+meeting-collab export invite.json --identity alice.private.json --session /path/to/alice-session --roster roster.json --recipient BOB_FULL_FINGERPRINT --reference-anchors --audio-anchors --confirm-share --out alice.mtc
 ```
 
 Fingerprints are sensitive and are not anonymized; the meeting key limits
 cross-meeting linkability, but recipients may recognize or guess content.
-The package is signed, **not encrypted**. Transfer via a trusted local
-folder, peer-to-peer OS transfer, organizational secure file sharing, or an
-encrypted transport. The recipient string is an acknowledgement, not
-access control. Never publish these files, invitations, or private keys.
-Raw system audio is never included, even with acoustic anchors.
+Every exported `.mtc` is **encrypted for exactly one pinned recipient** with
+X25519, HKDF-SHA256 and AES-256-GCM; the signed inner archive binds the
+meeting, sender, recipient and scope. Only the matching private key can
+authenticate and open it. Other members of the same meeting cannot open it
+without a separately authorized export. An invitation and public cards are
+not decryption keys. A mistaken file transfer therefore does not expose the
+transcript to an unrelated recipient. The outer file still exposes its size
+and transfer metadata. Plaintext archives are rejected by the public CLI.
+Transfer privately using your existing OS file-sharing mechanism. Never publish
+private identity files, invitations or contributions. Raw system audio is
+never included, even with acoustic anchors.
 
-## 4. Process on any peer
+## 4. Process on the explicitly authorized peer
 
 Explicitly transfer the agreed `.mtc` files into a local/SMB inbox or directly
 to the authorized peer. A common local server may run exactly the same
-merge. There is no background uploader, discovery service or automatic
+merge if it has its own verified per-meeting identity and participants explicitly authorize it. There is no background uploader, discovery service or automatic
 network transport; existing OS file transfer handles the exchange.
 
 ```sh
-meeting-collab inspect invite.json alice.mtc --roster roster.json
-meeting-collab merge invite.json alice.mtc bob.mtc --roster roster.json --out-dir merged
+meeting-collab inspect invite.json alice.mtc --roster roster.json --identity bob.private.json
+meeting-collab merge invite.json alice.mtc bob.mtc --roster roster.json --identity bob.private.json --out-dir merged
 # Or process a directory of explicitly received contributions:
-meeting-collab merge invite.json --inbox ./received --roster roster.json --out-dir merged
+meeting-collab merge invite.json --inbox ./received --roster roster.json --identity bob.private.json --out-dir merged
 ```
+
+Bob must be the authorized recipient of every package in this merge. To let a
+different peer merge, each contributing participant must explicitly export
+a separate package for that peer. Keep the merged output directory private;
+it contains readable transcripts and optional audio. Decrypted temporary
+archives are created in a private OS temporary directory and cleaned up.
+Encryption cannot prevent an authorized recipient from copying their decrypted
+transcript, or protect a compromised device/private key. Existing LLM notes
+and external publication remain separate explicit opt-ins.
 
 Add `--audio-output` if raw own-mic WAVs were included. Each connected lane
 gets aligned mono stems at 16 kHz and a mono playback mix; original source
@@ -147,10 +167,10 @@ deterministic JSONL/report output, independent of file order.
 
 ```mermaid
 flowchart TD
-    A["Peer A: local evidence"] --> D["Signed contribution inbox"]
+    A["Peer A: local evidence"] --> D["Encrypted contribution inbox"]
     B["Peer B: local evidence"] --> D
     C["Peer C: local evidence"] --> D
-    D --> E["Verify roster and integrity"]
+    D --> E["Decrypt + verify roster and integrity"]
     E --> F["Robust pairwise clock fits"]
     F --> G["Graph / separate lanes"]
     G --> H["Provenance + overlap merge"]
@@ -206,7 +226,7 @@ python -m unittest tests.test_collab -v
 ```
 
 The synthetic suite verifies robust skew and drift, spectral landmarks under
-gain and delay, signed bundle validation, privacy scopes, duplicate and
+gain and delay, signed bundle validation, recipient-only encryption, wrong-recipient and tamper rejection, privacy scopes, duplicate and
 conflicting revision handling, deterministic merge, unknown/missing
 participants, independent simultaneous speech and aligned WAV output.
 Synthetic benchmark values are not guarantees of real-call diarization.
@@ -219,7 +239,7 @@ Run `python -m tests.bench_collab`. It generates simulated independently
 clocked recordings with drift up to ±1800 ppm, offsets up to ±3.2 s,
 variable 80–550 ms delivery delays, missing remote observations, altered
 words in remote ASR, and simultaneous speech. The benchmark runs the
-signed export and merge pipeline, not a mocked merge.
+recipient-encrypted export and merge pipeline, not a mocked merge.
 
 Observed sample run (reference is the first device):
 

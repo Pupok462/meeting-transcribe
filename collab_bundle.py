@@ -100,23 +100,28 @@ def create_invite(title):
 
 def validate_member(member, meeting):
     require(isinstance(member, dict) and member.get("schema") == SCHEMA and
-            set(member) == {"schema", "meeting_id", "participant_id", "public_key", "name"}, "Invalid member card")
+            set(member) == {"schema", "meeting_id", "participant_id", "public_key", "encryption_key", "name"}, "Invalid member card")
     require(member.get("meeting_id") == meeting["meeting_id"], "Member belongs to another meeting")
     public = unb64(member.get("public_key"), 32)
-    require(member.get("participant_id") == hashlib.sha256(public).hexdigest()[:32], "Member key fingerprint mismatch")
+    encryption = unb64(member.get("encryption_key"), 32)
+    require(member.get("participant_id") == hashlib.sha256(public + encryption).hexdigest()[:32], "Member key fingerprint mismatch")
     safe_string(member.get("name"), 120, "participant name")
     return member
 
 
 def create_identity(invite, name):
     private_cls, _, ser, _ = cryptography()
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
     key = private_cls.generate()
+    encryption_key = X25519PrivateKey.generate()
+    encryption_public = encryption_key.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
+    encryption_private = encryption_key.private_bytes(ser.Encoding.Raw, ser.PrivateFormat.Raw, ser.NoEncryption())
     pub = key.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw)
     member = {"schema": SCHEMA, "meeting_id": invite["meeting_id"],
-              "participant_id": hashlib.sha256(pub).hexdigest()[:32],
-              "public_key": b64(pub), "name": safe_string(name, 120, "participant name")}
+              "participant_id": hashlib.sha256(pub + encryption_public).hexdigest()[:32],
+              "encryption_key": b64(encryption_public), "public_key": b64(pub), "name": safe_string(name, 120, "participant name")}
     raw = key.private_bytes(ser.Encoding.Raw, ser.PrivateFormat.Raw, ser.NoEncryption())
-    return {"schema": SCHEMA, "member": member, "private_key": b64(raw)}, member
+    return {"schema": SCHEMA, "member": member, "private_key": b64(raw), "encryption_private_key": b64(encryption_private)}, member
 
 
 def load_identity(path, invite):
@@ -127,6 +132,10 @@ def load_identity(path, invite):
     key = private_cls.from_private_bytes(unb64(identity.get("private_key"), 32))
     require(key.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw) == unb64(member["public_key"], 32),
             "Private key does not match participant card")
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    encryption_key = X25519PrivateKey.from_private_bytes(unb64(identity.get("encryption_private_key"), 32))
+    require(encryption_key.public_key().public_bytes(ser.Encoding.Raw, ser.PublicFormat.Raw) == unb64(member["encryption_key"], 32),
+            "Encryption private key does not match participant card")
     return member, key
 
 
@@ -290,7 +299,7 @@ def digest_stream(f):
     return h.hexdigest(), size
 
 
-def export_bundle(invite, identity, session, out, *, recipient, confirm_share=False, **options):
+def _export_signed_archive(invite, identity, session, out, *, recipient, confirm_share=False, **options):
     require(confirm_share is True, "Explicitly confirm consent for this meeting, recipient and selected scope with --confirm-share.")
     recipient = safe_string(recipient, 180, "recipient")
     member, key = load_identity(identity, invite)

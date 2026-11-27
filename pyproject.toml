@@ -24,4 +24,4 @@ meeting-desktop = "desktop_app:main"
 meeting-collab = "collab:main"
 
 [tool.setuptools]
-py-modules = ["transcribe", "record", "pipeline", "compress", "doctor", "assistant", "portable", "portable_install", "desktop_audio", "desktop_detector", "desktop_app", "desktop_lock", "install", "collab", "collab_sidecar", "collab_bundle", "collab_audio", "collab_align", "collab_merge"]
+py-modules = ["transcribe", "record", "pipeline", "compress", "doctor", "assistant", "portable", "portable_install", "desktop_audio", "desktop_detector", "desktop_app", "desktop_lock", "install", "collab", "collab_sidecar", "collab_bundle", "collab_secure", "collab_audio", "collab_align", "collab_merge"]

@@ -105,7 +105,7 @@ virtual routing device. No audio routing is silently changed.
 
 If several consenting participants run Meeting Transcribe, each device can
 contribute its own precisely timestamped microphone transcript. Any peer
-can merge the signed contributions offline: no mandatory server, account
+can merge contributions explicitly encrypted to their verified device key offline: no mandatory server, account
 or external service. Optional, explicitly authorized reference fingerprints
 help align clock offset and drift; optional raw own-mic WAVs can be rendered
 as aligned stems. Overlapping speech, missing participants, possible echo and
@@ -118,7 +118,10 @@ See [COLLABORATION.md](COLLABORATION.md) for the complete agent-oriented
 workflow, sharing scopes, pinned participant identities, alignment algorithm,
 manual/UTC fallback, and output formats. Local-only is the default:
 contributions are never automatically uploaded, and each scope requires
-explicit authorization. A signed device is not a verified human identity.
+explicit authorization and an exact verified recipient fingerprint. Unrelated
+devices, including other meeting members, cannot decrypt that contribution.
+A signed device is not a verified human identity; authorized recipients can
+read and copy their decrypted data, so keep private keys and merged outputs private.
 
 ## Core pipeline
 

@@ -13,10 +13,11 @@ import importlib.util
 
 from collab import merge, load_bundles
 from collab_align import fit_points, solve, pair_fit, matched
-from collab_bundle import (create_invite, create_identity, make_roster, export_bundle,
+from collab_bundle import (create_invite, create_identity, make_roster, _export_signed_archive,
                            read_bundle, prepare_payload)
 from collab_sidecar import atomic_json, from_rows, write_session, SIDECAR
 from collab_audio import landmarks
+from collab_secure import export_encrypted, decrypt_encrypted, merge_encrypted, MAGIC
 from collab_merge import merge_rows
 
 HAVE_CRYPTO=importlib.util.find_spec("cryptography") is not None
@@ -106,7 +107,7 @@ class CollaborationTests(unittest.TestCase):
         return session
     def bundle(self,name,session,**kwargs):
         out=self.root/f"{name}-{session.name}.mtc"
-        export_bundle(self.inv,self.participants[name][0],session,out,
+        _export_signed_archive(self.inv,self.participants[name][0],session,out,
                       recipient="Consenting synthetic group",confirm_share=True,**kwargs)
         return out
     def roster(self):
@@ -128,7 +129,7 @@ class CollaborationTests(unittest.TestCase):
         self.identity("Alice");s=self.session("a",[(0,1000,"Test")])
         p=self.root/"no.mtc"
         with self.assertRaises(ValueError):
-            export_bundle(self.inv,self.participants["Alice"][0],s,p,recipient="Test")
+            _export_signed_archive(self.inv,self.participants["Alice"][0],s,p,recipient="Test")
         self.assertFalse(p.exists())
 
     def test_three_participants_drift_overlap_and_system_dedup(self):
@@ -213,15 +214,83 @@ class CollaborationTests(unittest.TestCase):
         invite=self.root/"invite.json";atomic_json(invite,self.inv)
         roster=self.root/"roster.json";atomic_json(roster,make_roster(self.inv,[self.participants["Alice"][1]]))
         cli=Path(__file__).resolve().parents[1]/"collab.py"
-        common=[sys.executable,str(cli),"export",str(invite),"--identity",str(self.participants["Alice"][0]),"--session",str(path),"--recipient","Test peer"]
+        common=[sys.executable,str(cli),"export",str(invite),"--identity",str(self.participants["Alice"][0]),"--session",str(path),"--recipient",self.participants["Alice"][1]["participant_id"],"--roster",str(roster)]
         preview=subprocess.run(common+["--preview"],capture_output=True,text=True,check=True)
         self.assertEqual(json.loads(preview.stdout)["scope"]["mic_text"],True)
         self.assertFalse(any(self.root.glob("*.mtc")))
         package=self.root/"cli.mtc"
         subprocess.run(common+["--confirm-share","--out",str(package)],capture_output=True,check=True)
         result=self.root/"cli-result"
-        subprocess.run([sys.executable,str(cli),"merge",str(invite),str(package),"--roster",str(roster),"--out-dir",str(result)],capture_output=True,check=True)
+        subprocess.run([sys.executable,str(cli),"merge",str(invite),str(package),"--roster",str(roster),"--identity",str(self.participants["Alice"][0]),"--out-dir",str(result)],capture_output=True,check=True)
         self.assertTrue((result/"timeline.jsonl").is_file())
+
+    def test_encrypted_export_recipient_only(self):
+        alice, _ = self.identity("Alice")
+        bob, bob_card = self.identity("Bob")
+        eve, eve_card = self.identity("Eve")
+        session = self.session("secure", [(0, 1000, "SYNTHETIC PRIVATE OWN WORDS")],
+                               [(2000, 3000, "SYNTHETIC PRIVATE REMOTE WORDS")], raw=True)
+        roster = self.roster()
+        out = self.root / "shared" / "encrypted.mtc"
+        export_encrypted(self.inv, alice, session, out, roster=roster,
+                         recipient=bob_card["participant_id"], confirm_share=True, mic_audio=True)
+        encrypted = out.read_bytes()
+        self.assertTrue(encrypted.startswith(MAGIC))
+        self.assertFalse(zipfile.is_zipfile(out))
+        self.assertNotIn(b"SYNTHETIC PRIVATE", encrypted)
+        self.assertEqual(list(out.parent.iterdir()), [out])
+        archive = self.root / "decoded.zip"
+        for identity in (alice, eve):
+            with self.assertRaises(ValueError):
+                decrypt_encrypted(out, archive, self.inv, identity, roster)
+            self.assertFalse(archive.exists())
+        bundle = decrypt_encrypted(out, archive, self.inv, bob, roster)
+        self.assertEqual(bundle.manifest["consent"]["recipient"], bob_card["participant_id"])
+        self.assertTrue(bundle.manifest["scope"]["mic_audio"])
+        self.assertEqual([t["role"] for t in bundle.payload["tracks"]], ["mic"])
+        self.assertEqual(bundle.payload["tracks"][0]["segments"][0]["text"], "SYNTHETIC PRIVATE OWN WORDS")
+        # Authenticated decryption must fail without leaving plaintext behind.
+        changed = self.root / "changed.mtc"
+        altered = bytearray(encrypted); altered[len(altered)//2] ^= 1
+        changed.write_bytes(altered)
+        bad = self.root / "bad.zip"
+        with self.assertRaises(ValueError):
+            decrypt_encrypted(changed, bad, self.inv, bob, roster)
+        self.assertFalse(bad.exists())
+        with self.assertRaises(ValueError):
+            decrypt_encrypted(archive, bad, self.inv, bob, roster)
+        self.assertFalse(bad.exists())
+        with self.assertRaises(ValueError):
+            decrypt_encrypted(out,bad,create_invite("Unrelated"),bob,roster)
+        self.assertFalse(bad.exists())
+        # The intended receiver can merge audio; even a pinned third peer cannot.
+        if HAVE_NUMPY:
+            report = merge_encrypted(self.inv, [out], self.root/"approved", identity=bob, roster=roster, audio_output=True)
+            self.assertTrue(report["audio"])
+        with self.assertRaises(ValueError):
+            merge_encrypted(self.inv, [out], self.root/"denied", identity=eve, roster=roster)
+        self.assertFalse((self.root/"denied").exists())
+
+    def test_encrypted_export_requires_bound_verified_recipient_and_consent(self):
+        alice, alice_card = self.identity("Alice")
+        bob, bob_card = self.identity("Bob")
+        session = self.session("secure", [(0,1000,"Synthetic secret")])
+        out = self.root/"not-created.mtc"
+        verified = {alice_card["participant_id"]:alice_card}
+        for roster, recipient, consent in (
+            (verified,bob_card["participant_id"],True),
+            (self.roster(),"Bob",True),
+            (self.roster(),bob_card["participant_id"],False),
+            ({bob_card["participant_id"]:bob_card},bob_card["participant_id"],True),
+        ):
+            with self.assertRaises(ValueError):
+                export_encrypted(self.inv,alice,session,out,roster=roster,recipient=recipient,confirm_share=consent)
+            self.assertFalse(out.exists())
+        # Changing the encryption key invalidates the verified member fingerprint.
+        from collab_bundle import validate_member
+        changed = dict(bob_card, encryption_key=alice_card["encryption_key"])
+        with self.assertRaises(ValueError):
+            validate_member(changed,self.inv)
 
     def test_unknown_and_shared_room(self):
         self.identity("Alice");self.identity("Bob");self.identity("Missing")
@@ -272,7 +341,7 @@ class CollaborationTests(unittest.TestCase):
         local=json.loads((s/SIDECAR).read_text());local["tracks"][0]["segments"][0]["text"]="New version"
         atomic_json(s/SIDECAR,local)
         revision=self.root/"revision.mtc"
-        export_bundle(self.inv,self.participants["Alice"][0],s,revision,recipient="Synthetic",confirm_share=True)
+        _export_signed_archive(self.inv,self.participants["Alice"][0],s,revision,recipient="Synthetic",confirm_share=True)
         with self.assertRaises(ValueError):load_bundles([a,revision],self.inv,self.roster())
 
     @unittest.skipUnless(HAVE_NUMPY,"numpy not installed")

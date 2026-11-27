@@ -6,8 +6,8 @@ import statistics
 import tempfile
 from pathlib import Path
 
-from collab import merge
-from collab_bundle import create_invite, create_identity, export_bundle
+from collab_secure import merge_encrypted, export_encrypted
+from collab_bundle import create_invite, create_identity
 from collab_sidecar import atomic_json, from_rows, write_session
 
 WORDS=("migration schema deployment observability quality service deadline database "
@@ -29,7 +29,7 @@ def simulate(n,seed=20261127):
             start=10000+i*8500-(6000 if i%7==0 and i else 0)
             text=" ".join(rng.sample(WORDS,11))+f" decision {i}"
             events.append((who,start,start+4500,text))
-        roster={};paths=[];clock=[];member_ids=[]
+        roster={};paths=[];clock=[];member_ids=[];captures=[]
         for person in range(n):
             rate=1.0 if person==0 else 1+rng.uniform(-.0018,.0018)
             offset=0 if person==0 else rng.randint(-3200,3200)
@@ -54,12 +54,14 @@ def simulate(n,seed=20261127):
                     from_rows("system",session/"them.wav",remote,0,max((x[1] for x in remote),default=1))]
             write_session(session,tracks,"synthetic","en",{"capture_id":f"{person+1:032x}"})
             bundle=root/f"p-{person}.mtc"
-            export_bundle(invite,identity,session,bundle,recipient="Synthetic peers",confirm_share=True,
-                          reference_anchors=True,system_text=True)
+            captures.append((identity,session,bundle))
             paths.append(bundle)
+        for identity,session,bundle in captures:
+            export_encrypted(invite,identity,session,bundle,roster=roster,recipient=member_ids[0],
+                             confirm_share=True,reference_anchors=True,system_text=True)
         ref=member_ids[0]+":"+f"{1:032x}"
         out=root/"result"
-        report=merge(invite,paths,out,roster=roster,reference=ref)
+        report=merge_encrypted(invite,paths,out,roster=roster,identity=captures[0][0],reference=ref)
         rows=[json.loads(l) for l in (out/"timeline.jsonl").read_text().splitlines()]
         own={r["text"]:r for r in rows if r["role"]=="mic"}
         first=events[0]

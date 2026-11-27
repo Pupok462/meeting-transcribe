@@ -32,7 +32,7 @@ ASSET_PREFIX = "https://github.com/OpenWhispr/openwhispr/releases/download/"
 BUNDLED = ("assistant.py", "record.py", "transcribe.py", "pipeline.py", "compress.py",
            "doctor.py", "install.py", "README.md", "LICENSE", "AGENTS.md", "CLAUDE.md",
            "portable.py", "portable_install.py", "desktop_audio.py", "desktop_app.py", "desktop_detector.py", "desktop_lock.py",
-           "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_audio.py", "collab_align.py", "collab_merge.py", "COLLABORATION.md")
+           "collab.py", "collab_sidecar.py", "collab_bundle.py", "collab_secure.py", "collab_audio.py", "collab_align.py", "collab_merge.py", "COLLABORATION.md")
 NATIVE_ARCH = "x64" if platform.machine().lower() in ("x86_64", "amd64") else "arm64"
 REQUIRED_BINS = (f"whisper-server-darwin-{NATIVE_ARCH}", "macos-audio-tap")
 VAD = Path("whisper-vad/ggml-silero-v5.1.2.bin")

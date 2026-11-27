@@ -59,12 +59,12 @@ For an explicit request, install the optional local collaboration runtime
 with `--collab --install-deps` and use `meeting-collab` (see COLLABORATION.md).
 The protocol is offline file exchange, not a network uploader or discovery
 service. Keep private per-meeting identity keys outside shared folders.
-Verify public member cards out of band before pinning the roster. For export,
+Verify both public keys by their full fingerprint out of band before pinning the roster on each device. Never select a recipient from an unverified roster or a display name. Export only encrypted packages to an exact verified recipient fingerprint. For export,
 preview the scope and require direct user authorization for the exact meeting,
 local capture, intended recipient and selected sensitive categories
 (reference anchors, acoustic fingerprints, system text or raw mic audio).
 Never assume consent to share follows from consent to record. Merge only
-authorized contribution files. Preserve provenance, independent overlapping
+recipient-encrypted contribution files with a verified roster and the local recipient identity. Never place private identities or decrypted outputs in shared folders or send them to a cloud agent without separate authorization. Preserve provenance, independent overlapping
 speech and uncertainty; report disconnected timeline lanes, shared mics and
 missing participants. Do not claim perfect diarization.
 
